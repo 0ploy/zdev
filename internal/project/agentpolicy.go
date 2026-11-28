@@ -1,7 +1,7 @@
 package project
 
-// The policy on lifecycle commands an agent sandbox sends (PLAN_2 section
-// 10). The agent may edit .zdev/ freely; what is checked is APPLYING the
+// The policy on lifecycle commands an agent sandbox sends.
+// The agent may edit .zdev/ freely; what is checked is APPLYING the
 // config from the sandbox. Everything that stays inside containers is
 // allowed (images, env, command, Dockerfile builds). What reaches outside a
 // container must already be in effect: the baseline records it from the

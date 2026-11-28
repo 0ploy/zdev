@@ -1,6 +1,6 @@
 package agent
 
-// The egress proxy (PLAN_2 section 12): the agent container's only way to the
+// The egress proxy: the agent container's only way to the
 // internet. Its relay listens on 127.0.0.1:ProxyPort and forwards every proxy
 // connection to `zdev claude` on the host, which resolves and connects from
 // the host itself. Running on the host is what makes the address rules

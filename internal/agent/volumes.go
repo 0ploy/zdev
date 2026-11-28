@@ -1,6 +1,6 @@
 package agent
 
-// The read-only volumes injected into agent containers (PLAN_2 section 2):
+// The read-only volumes injected into agent containers:
 // Claude Code per version, libc variant and architecture, and zdev's own
 // Linux binary per version. Each is filled once by a one-shot container that
 // downloads, checks the SHA-256 and moves the file into place under a name of

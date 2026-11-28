@@ -1,7 +1,7 @@
 package agent
 
-// The relay between an agent container and `zdev claude` on the host
-// (PLAN_2 section 8). The SSH protocol is used for its channels, separate
+// The relay between an agent container and `zdev claude` on the host.
+// The SSH protocol is used for its channels, separate
 // stdout/stderr, exit status and signals, not for encryption or login: the
 // transport is the stdio of a `docker exec -i`, already private and
 // authenticated by Docker, so the host key is made per session and clients

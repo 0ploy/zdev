@@ -120,8 +120,8 @@ type sandboxSpec struct {
 	GitConfig   [][2]string
 }
 
-// gitReadOnlyMounts makes .git/hooks and .git/config read-only for the agent
-// (PLAN_2 section 6): binds of the Mac's own copies, which the sync never
+// gitReadOnlyMounts makes .git/hooks and .git/config read-only for the agent:
+// binds of the Mac's own copies, which the sync never
 // carries in agent mode (project.AgentGitGuards), so nothing a container
 // writes there reaches the Mac. .git/hooks is created first, so the bind
 // has a source. .git/config is a single-file bind: a change on the Mac that

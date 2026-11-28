@@ -1,6 +1,6 @@
 package cmd
 
-// The lifecycle side of agent sandboxes (PLAN_2 section 10): a start, update
+// The lifecycle side of agent sandboxes: a start, update
 // or project restart the relay runs for a sandbox is checked here, in the
 // process that applies the config; the developer's own runs record what they
 // applied, which later requests are checked against.

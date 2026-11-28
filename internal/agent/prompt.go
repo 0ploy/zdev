@@ -1,7 +1,7 @@
 package agent
 
 // The system prompt every session gets, added to Claude Code's own with
-// --append-system-prompt-file (PLAN_2 section 5). Generated from the project
+// --append-system-prompt-file. Generated from the project
 // and the image probe, so it is true for this session; the agent then doesn't
 // spend turns finding out where it is.
 

@@ -1,6 +1,6 @@
 package agent
 
-// Which Claude Code build sandboxes run (PLAN_2 section 2), ported from
+// Which Claude Code build sandboxes run, ported from
 // Cronyard's internal/engine/claudecode.go: the channel resolves to a version
 // and per-platform SHA-256 from Anthropic's release manifests, at most once a
 // day (ClaudeCheckEvery; stable moves about weekly) unless `zdev agent update`

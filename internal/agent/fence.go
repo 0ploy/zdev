@@ -1,6 +1,6 @@
 package agent
 
-// The host fence (PLAN_2 section 7): firewall rules in the agent container's
+// The host fence: firewall rules in the agent container's
 // network namespace, installed from outside by a short-lived helper that joins
 // the namespace with NET_ADMIN and exits. The agent never holds NET_ADMIN, so
 // it can't remove them (spike 4). Blocked: the Docker host's addresses, link-

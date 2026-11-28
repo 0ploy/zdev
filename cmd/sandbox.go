@@ -1,6 +1,6 @@
 package cmd
 
-// zdev inside an agent sandbox container (PLAN_2_AGENT_SANDBOX.md, section 8).
+// zdev inside an agent sandbox container.
 // The container runs `zdev sandbox idle` under Docker's init and `zdev sandbox
 // relay` on the stdio of a `docker exec -i` held by `zdev claude` on the host.
 // Every other zdev command in the sandbox is sent to the host through the

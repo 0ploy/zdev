@@ -1,6 +1,6 @@
 package project
 
-// The project side of the agent sandbox (zdev claude, PLAN_2_AGENT_SANDBOX.md):
+// The project side of the agent sandbox (zdev claude):
 // the sandbox container is built from a service's config through
 // buildContainerConfig, so it gets the same image, environment, resolved
 // mounts (the Mutagen sync volume included), network and CA trust as the
@@ -272,7 +272,7 @@ func (p *Project) AgentUser(ctx context.Context, service, imageUser string) (str
 }
 
 // agentSyncMarker records which service's project mount syncs .zdev and .git
-// for the agent (PLAN_2 section 6). Host-side state, never project config.
+// for the agent. Host-side state, never project config.
 func agentSyncMarker(projectName string) string {
 	return filepath.Join(config.GetZdevHome(), "agent", "sync", projectName)
 }

@@ -1,6 +1,6 @@
 package agent
 
-// What the agent may run through the relay (PLAN_2 section 9). Checked on the
+// What the agent may run through the relay. Checked on the
 // host for every request; the in-container client's own checks are UX only.
 
 import (

@@ -1,6 +1,6 @@
 package cmd
 
-// Credentials for agent sandboxes (PLAN_2 section 12): resolved on the host
+// Credentials for agent sandboxes: resolved on the host
 // when a session starts, held only by the egress proxy in this process. The
 // sandbox gets placeholders, a git credential helper that hands them to git,
 // and the session CA in its trust bundle, so the proxy can swap the real

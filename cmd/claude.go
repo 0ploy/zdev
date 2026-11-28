@@ -1,7 +1,7 @@
 package cmd
 
-// zdev claude: Claude Code in a sandbox container of the project
-// (PLAN_2_AGENT_SANDBOX.md). The container is created from a service's image
+// zdev claude: Claude Code in a sandbox container of the project.
+// The container is created from a service's image
 // with the project's source, network and environment; Claude, zdev's Linux
 // build and the login are injected; the container is removed when the session
 // ends. This process is the session's host side: no daemon.

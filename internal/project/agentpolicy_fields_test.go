@@ -10,7 +10,7 @@ import (
 )
 
 // agentFieldClass classifies every project config field for the agent
-// policy (PLAN_2 section 10). A new field fails TestAgentPolicyClassifiesFields
+// policy. A new field fails TestAgentPolicyClassifiesFields
 // until it is classified here, and a field that reaches outside containers
 // needs a rule in CheckAgentPolicy before it can be:
 //

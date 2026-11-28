@@ -1,7 +1,7 @@
 // Package agent runs coding agents (Claude Code) in sandbox containers of a
 // zdev project: the Claude binary and zdev's own Linux build injected from
 // read-only volumes, the image probe, the generated system prompt and managed
-// settings, the host fence. The design is PLAN_2_AGENT_SANDBOX.md.
+// settings, the host fence.
 package agent
 
 import (

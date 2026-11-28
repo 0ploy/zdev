@@ -1,6 +1,6 @@
 package agent
 
-// The agent's home and Claude's configuration (PLAN_2 sections 3 and 4).
+// The agent's home and Claude's configuration.
 //
 // HOME in the agent container is the host's home path (e.g. /Users/me), backed
 // by a per-project volume, so absolute ~/.claude paths in plugin metadata,

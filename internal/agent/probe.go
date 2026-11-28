@@ -1,7 +1,7 @@
 package agent
 
 // What a service image has, found once per image ID (an ID never changes) in
-// a throwaway container without network (PLAN_2 section 1, after Cronyard's
+// a throwaway container without network (after Cronyard's
 // `cyx tools`): which Claude build fits (libc), whether the image meets the
 // requirements (bash, git), its PATH, and the tools the system prompt lists so
 // the agent doesn't spend turns finding out.

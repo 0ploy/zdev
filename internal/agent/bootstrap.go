@@ -1,6 +1,6 @@
 package agent
 
-// Bootstrap mode (PLAN_2 section 1): a repository without .zdev/ has no
+// Bootstrap mode: a repository without .zdev/ has no
 // service image yet, so the agent runs in a small image of zdev's own (bash,
 // GNU tools, git) with the repository as a plain bind and no project network,
 // to write the zdev setup. The developer then runs `zdev start` and continues

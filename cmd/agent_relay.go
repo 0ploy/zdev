@@ -1,7 +1,7 @@
 package cmd
 
-// The host's handler for what the in-container zdev relays (PLAN_2 section
-// 8). Every check runs here: the container side is untrusted.
+// The host's handler for what the in-container zdev relays.
+// Every check runs here: the container side is untrusted.
 
 import (
 	"context"

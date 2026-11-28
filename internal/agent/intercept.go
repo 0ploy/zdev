@@ -1,6 +1,6 @@
 package agent
 
-// Credentials bound to hosts (PLAN_2 section 12, 4b): the agent container
+// Credentials bound to hosts: the agent container
 // holds a placeholder; for the credential's hosts the egress proxy
 // terminates TLS with a certificate from a CA that exists only in this
 // process for the session, swaps the placeholder for the real token in the
