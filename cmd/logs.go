@@ -7,7 +7,6 @@ import (
 	"syscall"
 
 	"github.com/0ploy/zdev/internal/project"
-	"github.com/0ploy/zdev/internal/services"
 	"github.com/spf13/cobra"
 )
 
@@ -38,11 +37,7 @@ func init() {
 
 func runLogs(cmd *cobra.Command, args []string) error {
 	if logsOpen {
-		return openSharedServiceURL("logs", "logs.shared",
-			func(ctx context.Context, mgr *services.Manager) (*services.ServiceStatus, error) {
-				return mgr.LogsStatus(ctx)
-			},
-		)
+		return openSharedService("logs")
 	}
 
 	// logs has a unique lifecycle: no timeout (may run forever with -f)

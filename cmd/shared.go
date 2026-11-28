@@ -86,15 +86,41 @@ func schemeFor(cfg *config.GlobalConfig) string {
 	return "http"
 }
 
-// openSharedServiceURL opens a shared service URL in the browser
-// serviceName is used for error messages (e.g., "mail", "db", "router")
-// urlPath is the subdomain (e.g., "mail.shared", "db.shared", "docs.shared")
-// statusFn returns the service status
-func openSharedServiceURL(
-	serviceName string,
-	urlPath string,
-	statusFn func(context.Context, *services.Manager) (*services.ServiceStatus, error),
-) error {
+// sharedOpenTarget resolves a name `zdev open` takes besides a project's:
+// a shared service with a web UI (router, mail, db, redis, logs) or docs,
+// the docs page the router serves.
+func sharedOpenTarget(name string) (service services.SharedServiceDef, subdomain string, ok bool) {
+	for _, def := range services.AllSharedServices() {
+		if !def.HasWebUI() {
+			continue
+		}
+		if name == "docs" && def.ContainerName == services.RouterContainerName {
+			return def, "docs.shared", true
+		}
+		if strings.ToLower(def.Name) == name {
+			return def, def.Subdomain, true
+		}
+	}
+	return services.SharedServiceDef{}, "", false
+}
+
+// sharedOpenTargets lists those names, for help and completion.
+func sharedOpenTargets() []string {
+	names := []string{"docs"}
+	for _, def := range services.AllSharedServices() {
+		if def.HasWebUI() {
+			names = append(names, strings.ToLower(def.Name))
+		}
+	}
+	return names
+}
+
+// openSharedService opens a shared service's web UI in the browser.
+func openSharedService(name string) error {
+	service, subdomain, ok := sharedOpenTarget(name)
+	if !ok {
+		return fmt.Errorf("unknown shared service %q (one of: %s)", name, strings.Join(sharedOpenTargets(), ", "))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -103,22 +129,16 @@ func openSharedServiceURL(
 		return fmt.Errorf("failed to load global config: %w", err)
 	}
 
-	mgr := services.NewManager(cfg)
-
-	status, err := statusFn(ctx, mgr)
+	status, err := service.Status(ctx, services.NewManager(cfg))
 	if err != nil {
 		return err
 	}
-
 	if !status.Running {
-		return fmt.Errorf("%s service is not running\n\nStart it with: zdev services start", serviceName)
+		return fmt.Errorf("%s service is not running\n\nStart it with: zdev services start", strings.ToLower(service.Name))
 	}
 
-	url := fmt.Sprintf("%s://%s.%s", schemeFor(cfg), urlPath, cfg.Domain)
-
-	plainMode := ui.PlainMode(cfg.Terminal.Plain)
-	fmt.Printf("Opening %s\n", ui.Hyperlink(url, url, plainMode))
-
+	url := fmt.Sprintf("%s://%s.%s", schemeFor(cfg), subdomain, cfg.Domain)
+	fmt.Printf("Opening %s\n", ui.Hyperlink(url, url, ui.PlainMode(cfg.Terminal.Plain)))
 	return openBrowser(url)
 }
 

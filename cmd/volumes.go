@@ -22,8 +22,10 @@ var volumesCmd = &cobra.Command{
 Without arguments, shows volumes for the current project.
 With a project name, shows volumes for that specific project.
 With --global, shows volumes for all registered projects.`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: runVolumes,
+	Args:       cobra.MaximumNArgs(1),
+	Hidden:     true,
+	Deprecated: "'zdev status' lists the project's volumes; 'docker volume ls' all of them",
+	RunE:       runVolumes,
 }
 
 func init() {

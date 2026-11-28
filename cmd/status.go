@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,36 +14,67 @@ import (
 	"github.com/0ploy/zdev/internal/state"
 	"github.com/0ploy/zdev/internal/ui"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
+var statusRaw bool
+
 var statusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show project and services status",
-	Long:  `Display the status of project services and shared infrastructure.`,
-	RunE:  runStatus,
+	Use:     "status",
+	Aliases: []string{"info"},
+	Short:   "Show the project: URLs, services, volumes, shared services, notes",
+	Long: `Show the current project: its URLs, the state of its services, volumes and
+network, running agent sandboxes, the shared services it uses with their URLs,
+its links and the notes from its config.
+
+Works without Docker too (states then show as unknown), so a project's
+config can be inspected when Docker isn't running.
+
+'zdev info' is the same command.`,
+	RunE: runStatus,
 }
 
 func init() {
+	statusCmd.Flags().BoolVar(&statusRaw, "raw", false, "disable markdown rendering for the notes")
 	rootCmd.AddCommand(statusCmd)
 }
 
 func runStatus(cmd *cobra.Command, args []string) error {
-	return withProject(30*time.Second, func(ctx context.Context, proj *project.Project) error {
-		return runStatusImpl(ctx, proj)
-	})
-}
+	ctx, cancel := commandContext(30 * time.Second)
+	defer cancel()
 
-func runStatusImpl(ctx context.Context, proj *project.Project) error {
-	// Load global config for terminal settings
-	cfg, err := config.LoadGlobalConfig()
+	proj, err := project.Load()
 	if err != nil {
+		exitOnRefusal(err)
 		return err
 	}
-	plainMode := ui.PlainMode(cfg.Terminal.Plain)
+	if err := requireDocker(ctx); err != nil {
+		fmt.Println("Docker isn't running: this is the project's config, without the state of its containers.")
+		fmt.Println()
+	}
+	if err := showProjectInfo(ctx, proj); err != nil {
+		return err
+	}
+	if cfg, err := config.LoadGlobalConfig(); err == nil {
+		hintStaleImagePins(cfg)
+	}
+	return nil
+}
+
+// showProjectInfo prints the project: what `zdev status` shows, and what
+// start and restart print when they are done.
+func showProjectInfo(ctx context.Context, proj *project.Project) error {
+	cfg, _ := config.LoadGlobalConfig()
+	plainMode := cfg != nil && ui.PlainMode(cfg.Terminal.Plain)
+	globalDomain := config.DefaultDomain
+	if cfg != nil && cfg.Domain != "" {
+		globalDomain = cfg.Domain
+	}
 	protocol := schemeFor(cfg)
 
 	// Project header
 	fmt.Printf("Project: %s\n", proj.Config.Name)
+	fmt.Printf("Path:    %s\n", proj.Dir)
 	if proj.Config.Domain != "" {
 		projectURL := fmt.Sprintf("%s://%s", protocol, proj.Config.Domain)
 		hint := ui.HyperlinkKeyHint(plainMode)
@@ -51,14 +83,20 @@ func runStatusImpl(ctx context.Context, proj *project.Project) error {
 		}
 		fmt.Printf("URL:     %s%s\n", ui.Hyperlink(projectURL, projectURL, plainMode), hint)
 	}
+	// Additional service-level custom domains
+	for _, serviceName := range proj.ServiceNames() {
+		svc := proj.Config.Services[serviceName]
+		if svc.Routing != nil && svc.Routing.Domain != "" && svc.Routing.Domain != proj.Config.Domain {
+			svcURL := fmt.Sprintf("%s://%s", protocol, svc.Routing.Domain)
+			fmt.Printf("         %s\n", ui.Hyperlink(svcURL, svcURL, plainMode))
+		}
+	}
 	fmt.Println()
 
-	// Project services
 	fmt.Println("Services:")
-	for serviceName := range proj.Config.Services {
-		containerName := proj.ContainerName(serviceName)
-		status := proj.ContainerStatus(ctx, containerName)
-		fmt.Printf("  %-15s %s\n", serviceName, ui.StatusColor(status, plainMode))
+	for _, serviceName := range proj.ServiceNames() {
+		status := proj.ContainerStatus(ctx, proj.ContainerName(serviceName))
+		fmt.Printf("  %-15s %-12s %s\n", serviceName, ui.StatusColor(status, plainMode), proj.ServiceImage(serviceName))
 	}
 	fmt.Println()
 
@@ -66,14 +104,45 @@ func runStatusImpl(ctx context.Context, proj *project.Project) error {
 	printStaleFileMounts(ctx, proj, plainMode)
 	printShadowedJustfiles(os.Stdout, shadowedJustfiles(proj), plainMode)
 
-	printSharedServiceStatus(ctx, proj, cfg, plainMode)
+	if len(proj.NamedVolumes()) > 0 {
+		fmt.Println("Volumes:")
+		volumes, err := proj.Volumes(ctx)
+		if err != nil {
+			fmt.Printf("  Error loading volumes: %v\n", err)
+		} else {
+			for _, vol := range volumes {
+				existsStr := "not created"
+				if vol.Exists {
+					existsStr = "created"
+				}
+				fmt.Printf("  %-15s %-12s %s\n", vol.Name, existsStr, vol.FullName)
+			}
+		}
+		fmt.Println()
+	}
+
+	networkName := proj.NetworkName()
+	networkExists, _ := proj.Runtime.NetworkExists(ctx, networkName)
+	networkStatus := "not created"
+	if networkExists {
+		networkStatus = "created"
+	}
+	fmt.Printf("Network: %s (%s)\n", networkName, networkStatus)
+	fmt.Println()
+
+	printSharedServices(ctx, proj, cfg, protocol, globalDomain, plainMode)
 
 	// Links
 	if stateMgr, err := state.DefaultManager(); err == nil {
 		if links, err := stateMgr.GetLinksForProject(proj.Config.Name); err == nil && len(links) > 0 {
-			fmt.Println()
 			fmt.Println("Links:")
-			for linkName, entry := range links {
+			linkNames := make([]string, 0, len(links))
+			for linkName := range links {
+				linkNames = append(linkNames, linkName)
+			}
+			sort.Strings(linkNames)
+			for _, linkName := range linkNames {
+				entry := links[linkName]
 				// Show other members (not this project)
 				var others []string
 				for _, m := range entry.Members {
@@ -92,10 +161,21 @@ func runStatusImpl(ctx context.Context, proj *project.Project) error {
 					fmt.Printf("  %-15s %s\n", linkName, ui.StatusColor(netStatus, plainMode))
 				}
 			}
+			fmt.Println()
 		}
 	}
 
-	hintStaleImagePins(cfg)
+	// Notes (info: in the config)
+	if proj.Config.Info != "" {
+		fmt.Println("Notes:")
+		// Markdown only for a terminal, and not in plain mode or with --raw.
+		if statusRaw || plainMode || !term.IsTerminal(int(os.Stdout.Fd())) {
+			fmt.Println(proj.Config.Info)
+		} else {
+			fmt.Print(ui.RenderMarkdown(proj.Config.Info, false))
+		}
+	}
+
 	return nil
 }
 

@@ -104,7 +104,7 @@ Service fields: `image`, `dockerfile`, `command`, `working_dir`, `volumes`, `env
 | Traefik | `router.shared.0ploy.dev` | `router` | - | Routing dashboard |
 
 - **From app containers:** SMTP is `mail:1025` (no auth, no TLS). The database and Redis are the project's OWN services (`db:5432`, `redis:6379`), never `adminer` / `redis-insights` - those are only browsers.
-- **From the browser:** `https://{service}.shared.0ploy.dev`; `zdev mail`, `zdev db`, `zdev redis` open them. A stopped shared service redirects to the docs page.
+- **From the browser:** `https://{service}.shared.0ploy.dev`; `zdev open mail`, `zdev open db`, `zdev open redis` open them. A stopped shared service redirects to the docs page.
 - `db` and `redis` UIs are opt-in per project (`shared.db: true`, `shared.redis: true`).
 
 ## Volumes and file sync (Mutagen)

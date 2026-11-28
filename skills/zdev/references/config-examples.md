@@ -249,4 +249,4 @@ is `mail` on port `1025` (no auth, no TLS) - identical across stacks:
 - PHP (Laravel): `MAIL_HOST=mail MAIL_PORT=1025 MAIL_ENCRYPTION=null`
 - Python (Django): `EMAIL_HOST='mail' EMAIL_PORT=1025`
 
-Web UI: `zdev mail` or `https://mail.shared.0ploy.dev`.
+Web UI: `zdev open mail` or `https://mail.shared.0ploy.dev`.

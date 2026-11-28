@@ -21,10 +21,12 @@ These run once and are shared across all your projects. No per-project configura
 Open them directly:
 
 ```bash
-zdev mail        # open Mailpit
-zdev db          # open Adminer
-zdev redis       # open Redis Insights
-zdev logs --open # open Dozzle log viewer
+zdev open mail   # Mailpit
+zdev open db     # Adminer
+zdev open redis  # Redis Insights
+zdev open logs   # Dozzle log viewer
+zdev open router # Traefik dashboard
+zdev open docs   # the docs page linking all of them
 ```
 
 **Per-project opt-in/out.** `router`, `mail`, and `logs` are connected to every project by default; `db` and `redis` are opt-in. Override individual fields under `shared:` in `.zdev/config.yaml`; missing fields keep their defaults.

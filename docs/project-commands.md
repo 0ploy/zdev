@@ -14,7 +14,7 @@ zdev run --show db reset     # print what would run, without running it
 zdev run --json              # everything as JSON, for tools and agents
 ```
 
-A project command can never be confused with a built-in: `zdev run db` always means `.zdev/run/db.toml`, while `zdev db` opens Adminer.
+A project command can never be confused with a built-in: `zdev run db` always means `.zdev/run/db.toml`, while `zdev open db` opens Adminer.
 
 ## Single-job files
 

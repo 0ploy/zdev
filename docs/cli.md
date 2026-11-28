@@ -46,13 +46,15 @@ zdev agent credentials remove NAME
 ## Information
 
 ```bash
-zdev info        # Show project info, URLs, services
+zdev status      # The project: URLs, services, volumes, sandboxes, shared services, notes (zdev info is the same)
 zdev list        # List all projects
 zdev config      # Show resolved configuration
-zdev status      # Quick status check
 zdev open        # Open the current project's URL in the browser
 zdev open my-app # Open another registered project's URL
+zdev open mail   # Open a shared service's UI: mail, db, redis, logs, router, or docs
 ```
+
+`zdev status` works without Docker too, showing the config with unknown states. `zdev mail`, `zdev db`, `zdev redis`, `zdev docs` and `zdev volumes` still work for now and say what replaces them.
 
 `zdev status` also lists running **agent sandboxes** (`zdev claude`) and warns when the sandbox's git sync stopped on a conflict (fix: `zdev mutagen repair-git`). `zdev stop` and `zdev down` end the project's sandboxes (a `zdev stop` from inside a sandbox doesn't end itself).
 

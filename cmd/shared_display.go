@@ -44,13 +44,6 @@ func sharedServiceLinks(service services.SharedServiceDef, scheme, domain string
 	return links
 }
 
-func sharedServiceDisplayName(service services.SharedServiceDef, linkIndex int) string {
-	if service.ContainerName == services.RouterContainerName && linkIndex == 0 {
-		return "docs"
-	}
-	return strings.ToLower(service.Name)
-}
-
 func printDatabaseHosts(proj *project.Project, indent string) {
 	for serviceName, service := range proj.Config.Services {
 		if service.RegisterToDBUI || isDBService(serviceName) {
@@ -70,22 +63,30 @@ func sharedServiceStatus(ctx context.Context, manager *services.Manager, service
 	return "stopped"
 }
 
-func printSharedServiceStatus(ctx context.Context, proj *project.Project, cfg *config.GlobalConfig, plainMode bool) {
-	fmt.Println("Shared Services:")
+// printSharedServices lists the shared services the project uses: state,
+// URLs, and for the DB UI the project's database hosts. Nothing when it uses
+// none.
+func printSharedServices(ctx context.Context, proj *project.Project, cfg *config.GlobalConfig, scheme, domain string, plainMode bool) {
 	manager := services.NewManager(cfg)
-	scheme := schemeFor(cfg)
-
-	for _, service := range enabledSharedServices(manager, &proj.Config.Shared) {
+	enabled := enabledSharedServices(manager, &proj.Config.Shared)
+	if len(enabled) == 0 {
+		return
+	}
+	fmt.Println("Shared Services:")
+	for _, service := range enabled {
 		status := sharedServiceStatus(ctx, manager, service)
 		fmt.Printf("  %-15s %s\n", strings.ToLower(service.Name), ui.StatusColor(status, plainMode))
-		if status != "running" {
-			continue
-		}
-		for _, link := range sharedServiceLinks(service, scheme, cfg.Domain) {
+		for _, link := range sharedServiceLinks(service, scheme, domain) {
 			fmt.Printf("                  %s\n", ui.Hyperlink(link, link, plainMode))
 		}
 		if service.ContainerName == services.DBUIContainerName {
 			printDatabaseHosts(proj, "                  ")
 		}
 	}
+	fmt.Println()
+}
+
+// isDBService checks if a service name suggests it's a database service
+func isDBService(name string) bool {
+	return services.IsDBServiceByName(name)
 }

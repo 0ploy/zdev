@@ -123,12 +123,11 @@ Agents without the skill (or a teammate's different tool) still read your projec
 |---|---|
 | `zdev run --json` | Every project command and job with description, service and dependencies, as JSON |
 | `zdev run --show <cmd> [job]` | Exactly what a job would run (dependency order, service, workdir, script) without running it |
-| `zdev status` | Service states, stale file mounts, shadowed legacy commands, shared services |
-| `zdev info` | Project URLs and services |
+| `zdev status` (or `zdev info`) | Project URLs, service states, volumes, stale file mounts, shadowed legacy commands, shared services |
 | `zdev config` | The fully resolved config, after local overrides and variable substitution |
 | `zdev logs <service> --tail 100` | Recent logs without following |
 
-Project commands can't be confused with zdev's own commands: `zdev run db` is always the project's `db` command, while `zdev db` opens the database browser.
+Project commands can't be confused with zdev's own commands: `zdev run db` is always the project's `db` command, while `zdev open db` opens the database browser.
 
 ## Safety
 

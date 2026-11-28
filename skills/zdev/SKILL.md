@@ -54,9 +54,9 @@ zdev stop [service] / restart [service]
 zdev down [-v]                  # remove containers + network (-v: also volumes = data loss)
 zdev exec <service> <cmd>       # e.g. zdev exec app pnpm test; zdev exec app bash
 zdev logs [service] [-f] [--tail N]
-zdev info / status / config     # URLs and services / health incl. stale mounts / resolved config
+zdev status / config            # URLs, services, volumes, stale mounts, shared services (= zdev info) / resolved config
 zdev open [project]             # open in browser
-zdev mail / db / redis          # open shared service UIs
+zdev open mail|db|redis|logs|docs   # open shared service UIs (zdev open alone: the project)
 zdev services status|start|stop|recreate
 zdev create <template> <name>   # express, nuxt4, symfony, any GitHub repo, ./local-dir; --branch <ref>
                                 # then follow its printed next steps (usually zdev start, sometimes zdev run setup)
@@ -79,7 +79,7 @@ zdev run --show <cmd> [job]     # what would run (dependencies, service, script)
 
 - zdev's own flags go **before** the command name; everything after it belongs to the job.
 - A job with `confirm` needs a terminal; in non-interactive runs pass `--yes` only if the user agreed.
-- `zdev run` never resolves to built-ins: `zdev run db` is the project's `db.toml`, `zdev db` opens Adminer.
+- `zdev run` never resolves to built-ins: `zdev run db` is the project's `db.toml`, `zdev open db` opens Adminer.
 - Legacy `.zdev/commands/*.just` run as `zdev <name>` and are deprecated.
 
 **Creating or editing a job file, or converting justfiles: read `references/project-commands.md`.**

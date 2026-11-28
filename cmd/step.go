@@ -9,8 +9,9 @@ import (
 )
 
 var stepCmd = &cobra.Command{
-	Use:   "step <message>",
-	Short: "Print a visually distinct status step",
+	Use:    "step <message>",
+	Hidden: true, // only for legacy justfiles
+	Short:  "Print a visually distinct status step",
 	Long: `Print a visually distinct status step (two blank lines, colored prefix, bold text).
 
 For legacy .zdev/commands/*.just recipes (just is deprecated). Jobs in

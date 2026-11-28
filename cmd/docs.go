@@ -6,29 +6,8 @@ import (
 
 	"github.com/0ploy/zdev/internal/config"
 	"github.com/0ploy/zdev/internal/project"
-	"github.com/0ploy/zdev/internal/services"
 	"github.com/0ploy/zdev/internal/state"
-	"github.com/spf13/cobra"
 )
-
-var docsCmd = &cobra.Command{
-	Use:   "docs",
-	Short: "Open documentation page",
-	Long:  `Open the zdev documentation page in your default browser. This page provides quick reference and links to all shared services.`,
-	RunE:  runDocs,
-}
-
-func init() {
-	rootCmd.AddCommand(docsCmd)
-}
-
-func runDocs(cmd *cobra.Command, args []string) error {
-	return openSharedServiceURL("router", "docs.shared",
-		func(ctx context.Context, mgr *services.Manager) (*services.ServiceStatus, error) {
-			return mgr.RouterStatus(ctx)
-		},
-	)
-}
 
 // updateDocsWithProjects updates the docs page with current project information
 // This should be called after any project state change (start, stop, down)
