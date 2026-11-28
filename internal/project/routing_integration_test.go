@@ -120,13 +120,11 @@ func cleanupProject(t *testing.T, ctx context.Context, proj *Project) {
 func getTestServerBinary(t *testing.T) string {
 	t.Helper()
 
-	// Get the repo root by finding the go.mod file
-	// We're in internal/project/, so go up two levels
-	_, thisFile, _, ok := goruntime.Caller(0)
-	if !ok {
-		t.Fatal("failed to get current file path")
-	}
-	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
+	// Relative to the working directory (the package's, internal/project),
+	// like the other fixtures. Not runtime.Caller: the test binaries are
+	// compiled in the container, where the source sits at /app, and run on
+	// the host, where that path doesn't exist.
+	repoRoot := filepath.Join("..", "..")
 
 	// Docker runs Linux, so always use linux binary
 	// Detect architecture from host (arm64 Mac runs arm64 Linux containers)
@@ -141,7 +139,7 @@ func getTestServerBinary(t *testing.T) string {
 
 	// Verify binary exists
 	if _, err := os.Stat(absPath); err != nil {
-		t.Fatalf("test server binary not found at %s (run 'make test-server' to build)", absPath)
+		t.Fatalf("test server binary not found at %s ('zdev run test integration' builds it)", absPath)
 	}
 
 	return absPath

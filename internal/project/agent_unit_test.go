@@ -29,7 +29,12 @@ func TestAgentSourceAndDefaultService(t *testing.T) {
 }
 
 func TestDockerSocketServices(t *testing.T) {
-	home := t.TempDir()
+	// Resolved, as dockerSocketPaths lists a socket: on macOS the temp
+	// directory sits behind the /var -> /private/var symlink.
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	sock := filepath.Join(home, ".docker", "run", "docker.sock")
 	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
 		t.Fatal(err)

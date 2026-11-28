@@ -51,6 +51,10 @@ env = { GOOS = "{1}", GOARCH = "{2}" }
 run = '''
 rm -rf .itest && mkdir -p .itest
 : > .itest/packages
+# The routing tests mount this server into their containers, which run Linux
+# on the engine's architecture (the host's).
+step "Building the test server for linux/$GOARCH"
+CGO_ENABLED=0 GOOS=linux go build -ldflags "-s -w" -o "testdata/bin/testserver-linux-$GOARCH" ./testdata/bin/testserver.go
 for dir in $(grep -rl --include='*_test.go' '^//go:build integration' cmd internal | xargs -n1 dirname | sort -u); do
   bin=$(printf '%s' "$dir" | tr / -).test
   step "Compiling $dir for $GOOS/$GOARCH"
