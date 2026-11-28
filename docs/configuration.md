@@ -36,6 +36,8 @@ Then `zdev start`. More complete files for common stacks: [examples.md](examples
 |-------|------|---------|-------------|
 | `name` | string | directory name | Project name, used in domain and container names |
 | `domain` | string | `{name}.<global domain>` (`{name}.0ploy.dev` by default) | Project domain for HTTP routing. The suffix comes from `domain` in `~/.zdev/global-config.yaml` |
+| `info` | string | - | Notes about the project, as Markdown; `zdev start` and `zdev status` print them |
+| `auto_open_at_start` | bool | `false` | Open the project's URL in the browser after `zdev start` |
 | `variables` | map | - | Reusable `${VAR}` placeholders substituted throughout the config (not passed to containers) |
 | `environment` | map | - | Environment variables passed to ALL containers. Values may reference 1Password Environment variables (`op-env://<environment-id>/NAME`) |
 | `shared.router` | bool | `true` | Connect to shared Traefik router |
@@ -66,6 +68,7 @@ Then `zdev start`. More complete files for common stacks: [examples.md](examples
 | `mutagen.file_mode` | string | - | Octal mode for synced files (e.g. `"0644"`) |
 | `mutagen.directory_mode` | string | - | Octal mode for synced directories (e.g. `"0755"`) |
 | `mutagen.no_sync` | list | - | Container paths that stay plain Docker binds instead of being synced |
+| `register_to_dbui` | bool | `false` | List this service in the shared database UI (Adminer). Services with a database-like name (`db`, `mysql`, `postgres`, ...) are listed anyway |
 
 Config loading validates project and service names, requires every service to set `image:` or `dockerfile:`, checks routing protocols and port ranges, rejects duplicate TCP/UDP host ports, validates Mutagen file modes, and checks that every `mutagen.no_sync` path matches one of the service's mounts. Unknown fields are rejected in both project and global config files.
 

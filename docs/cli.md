@@ -1,106 +1,142 @@
 # CLI reference
 
-Every command supports `--help`. Project commands (`zdev run`) are documented in [project-commands.md](project-commands.md).
+Every command and flag, one line each. `zdev <command> --help` has the long form. All commands take `--config <dir>` to act on the project in another directory instead of the one found from the working directory.
 
-## Lifecycle
+## Day to day
 
-```bash
-zdev start              # Start the project, or apply config changes to a running one
-zdev start <service>    # The same for a single service (project setup runs idempotently)
-zdev start --refresh-secrets  # Also check 1Password and recreate services whose secrets changed
-zdev start --build      # Force rebuilding dockerfile: images
-zdev start --no-build   # Never build; fail if a dockerfile: image is missing
-zdev stop               # Stop containers (keeps them for quick restart)
-zdev stop <service>     # Stop a single service container
-zdev restart            # Stop + start every service (applies config changes too)
-zdev restart <service>  # Bounce a single service container in-place, as it is
-zdev update             # Another name for zdev start
-zdev down        # Remove containers and network
-zdev down -v     # Remove everything including volumes
-zdev rename <n>  # Rename project, migrate volumes, restart
-```
+| Command | What it does |
+|---|---|
+| `zdev start` | Start the project, or apply config changes to a running one |
+| `zdev start <service>` | The same for one service (network and volumes are still set up) |
+| `zdev stop [service]` | Stop the project or one service; containers are kept |
+| `zdev restart` | Stop and start the project, applying config changes |
+| `zdev restart <service>` | Bounce one container as it is, without applying config changes |
+| `zdev status` | The project: URLs, services, volumes, sandboxes, shared services, notes |
+| `zdev open` | Open the project in the browser |
+| `zdev exec <service> <command>` | Run a command in a service's container (`zdev exec app bash` for a shell) |
+| `zdev logs [service]` | Show logs |
+| `zdev run [command] [job] [args]` | Run a project command from `.zdev/run/`; without arguments, list them ([Project commands](project-commands.md)) |
 
-`zdev start` makes the project match its config, whatever state it is in: it creates what is missing, recreates the services whose config changed (image, environment, volumes, command, routing, ports, or the Dockerfile of a `dockerfile:` image), starts what is stopped and removes the containers of services no longer in the config. Running services whose config is unchanged are left alone, so running it again is cheap. A recreated container starts from its image again: anything written outside its volumes is gone.
+`zdev start` makes the project match its config, whatever state it is in: it creates what is missing, recreates the services whose config changed (image, environment, volumes, command, routing, ports, or the Dockerfile of a `dockerfile:` image), starts what is stopped and removes the containers of services no longer in the config. Running services whose config is unchanged are left alone, so running it again is cheap. A recreated container starts from its image again: anything written outside its volumes is gone. `zdev update` is another name for `zdev start`, and `zdev info` for `zdev status`.
 
-## Development
+| Flag | On | Meaning |
+|---|---|---|
+| `--build` | `start` | Rebuild `dockerfile:` images even if the Dockerfile is unchanged |
+| `--no-build` | `start` | Never build; fail if a `dockerfile:` image is missing |
+| `--refresh-secrets` | `start` | Ask 1Password again and recreate services whose secrets changed ([Secrets](secrets.md)) |
+| `-q`, `--quiet` | `start` | Don't print the project overview afterwards |
+| `--raw` | `status` | Print the config's notes as plain text, not rendered Markdown |
+| `-u`, `--user <name>` | `exec` | Run as this user or UID |
+| `-w`, `--workdir <dir>` | `exec` | Run in this directory of the container |
+| `-f`, `--follow` | `logs` | Keep streaming |
+| `--tail <n>` | `logs` | Lines from the end (default 100, 0 for all) |
+| `--open` | `logs` | Open the log viewer in the browser (same as `zdev open logs`) |
+| `--show` | `run` | Print what a job would run, without running it |
+| `--json` | `run` | List all commands and jobs as JSON |
+| `-y`, `--yes` | `run` | Answer yes to a job's confirm prompt |
+| `-v`, `--verbose` | `run` | Show the output of quiet jobs |
+| `--convert-just` | `run` | Convert legacy `.zdev/commands/*.just` files ([justfiles](project-commands-justfile.md)) |
 
-```bash
-zdev exec app bash              # Shell into a container
-zdev exec app pnpm test         # Run a command
-zdev run                        # List project commands (.zdev/run/)
-zdev run <cmd> [job] [args]     # Run a project command
-zdev logs                       # View logs
-zdev logs -f app                # Follow logs for a service
-zdev claude [service] [args]    # Claude Code in a sandbox of the project; shortcut for zdev agent run claude, every argument (--help too) goes to Claude (see docs/agents.md)
-zdev pi [service] [args]        # pi in a sandbox of the project; shortcut for zdev agent run pi (see docs/agents.md)
-zdev agent run claude|pi [service] [args]  # the same, spelled out
-zdev agent update [claude|pi]  # get the newest Claude Code release / build the newest pi release now (default: both)
-zdev agent setup [claude|pi]   # get the agent's build (and wait for it), check the login, pick the sandbox's service if it's ambiguous, give the project a GitHub or GitLab token
-zdev agent credentials         # list the tokens sandboxes get, and which projects get them
-zdev agent credentials add NAME  # add a token (asks, or: --host, --env, --command/--secret/--file, --placeholder-prefix, --preset npm|anthropic)
-zdev agent credentials grant|revoke NAME [--all]  # for this project, or every project
-zdev agent credentials test NAME  # read it as a session would (prints its length, never the value)
-zdev agent credentials remove NAME
-```
+`zdev status` works without Docker too, showing the config with unknown states. It also lists running agent sandboxes, warns when a sandbox's git sync stopped on a conflict (fix: `zdev mutagen repair-git`), and flags stale file mounts ([Troubleshooting](troubleshooting.md#a-mounted-file-is-stale-in-the-container)).
 
-## Information
+## Projects
 
-```bash
-zdev status      # The project: URLs, services, volumes, sandboxes, shared services, notes (zdev info is the same)
-zdev list        # List all projects
-zdev config      # Show resolved configuration
-zdev open        # Open the current project's URL in the browser
-zdev open my-app # Open another registered project's URL
-zdev open mail   # Open a shared service's UI: mail, db, redis, logs, router, or docs
-```
+| Command | What it does |
+|---|---|
+| `zdev create <template> [name]` | Create a project from a template ([Templates](templates.md)) |
+| `zdev list` | All projects zdev knows, with their state and path |
+| `zdev open <project>` | Open another project in the browser |
+| `zdev config` | The project's config after local overrides and variable substitution |
+| `zdev rename <new-name>` | Rename the project and move its volumes |
+| `zdev down` | Remove the project's containers and network; volumes stay |
+| `zdev remove <name>` | The same for a project by name, also when its directory is gone |
+| `zdev cleanup` | Remove containers, volumes and networks no project owns |
 
-`zdev status` works without Docker too, showing the config with unknown states. `zdev mail`, `zdev db`, `zdev redis`, `zdev docs` and `zdev volumes` still work for now and say what replaces them.
+| Flag | On | Meaning |
+|---|---|---|
+| `--auto-start` | `create` | Run `zdev start` afterwards |
+| `--auto-setup` | `create` | Also run the project's `setup` command, if it has one |
+| `--branch <name>`, `--tag <name>` | `create` | Take the template from this branch or tag |
+| `-v`, `--volumes` | `down`, `remove` | Also delete the volumes (the databases) |
+| `-f`, `--force` | `down`, `remove`, `rename`, `cleanup` | Don't ask |
+| `--purge-missing` | `cleanup` | Also remove projects whose directory is missing, with their volumes |
 
-`zdev status` also lists running **agent sandboxes** (`zdev claude`) and warns when the sandbox's git sync stopped on a conflict (fix: `zdev mutagen repair-git`). `zdev stop` and `zdev down` end the project's sandboxes (a `zdev stop` from inside a sandbox doesn't end itself).
+`zdev cleanup` lists what it would delete and asks first. A project whose directory is missing keeps its volumes and its registration unless you pass `--purge-missing`, since the directory may only be away for now (an unmounted drive, a moved checkout). Worth running now and then: Docker's default address pool runs out after roughly 31 networks, and every project deleted without `zdev down` leaves one behind.
 
-`zdev status` also flags **stale file mounts**. A bind mount of a single file is resolved to an inode, not a name, so when an editor (or any tool that writes a temp file and renames it into place) replaces the file, the container keeps the old, deleted one - the host copy looks perfectly fine while the container reads stale content or nothing at all. zdev reports which service and which path, and restarting that service reattaches the mount.
+## Shared services
 
-## Shared Services
+| Command | What it does |
+|---|---|
+| `zdev open mail` | Mailpit, which catches the mail projects send |
+| `zdev open db` | Adminer, the database UI |
+| `zdev open redis` | Redis Insights |
+| `zdev open logs` | Dozzle, the log viewer |
+| `zdev open router` | The Traefik dashboard |
+| `zdev open docs` | The docs page linking all of them |
+| `zdev services status` | Which shared services run |
+| `zdev services start` / `stop` | Start or stop them all |
+| `zdev services recreate` | Recreate their containers |
+| `zdev dns enable` / `disable` / `status` | The local DNS fallback, for routers that block answers pointing at 127.0.0.1 ([HTTPS and DNS](https-and-dns.md)) |
 
-```bash
-zdev services status    # Check shared service status
-zdev services start     # Start shared services
-zdev services stop      # Stop shared services
-zdev services recreate  # Rebuild shared service containers
-```
+More in [Shared services](shared-services.md).
 
-## Link networks
+## Links between projects
 
-```bash
-zdev link create <name>                        # Create a named link network
-zdev link join <name> <member> [<member>...]   # Add projects or services
-zdev link leave <name> <member> [<member>...]  # Remove members
-zdev link delete <name>                        # Remove link and disconnect all
-zdev link ls                                   # List all links
-zdev link status <name>                        # Show members and connection state
-```
+| Command | What it does |
+|---|---|
+| `zdev link create <name>` | Create a named link network |
+| `zdev link join <name> <member>...` | Add projects or single services (`project.service`) |
+| `zdev link leave <name> <member>...` | Remove members |
+| `zdev link delete <name>` | Remove the link and disconnect everyone |
+| `zdev link ls` | List all links |
+| `zdev link status <name>` | Members and connection state |
 
-Details: [linking.md](linking.md).
+More in [Linking](linking.md).
 
-## File Sync (macOS)
+## File sync (macOS)
 
-```bash
-zdev mutagen status  # Check sync status
-zdev mutagen flush   # Wait for sync to complete
-zdev mutagen reset   # Recreate sync sessions (if stuck)
-zdev mutagen repair-git  # Resolve .git sync conflicts with an agent sandbox
-```
+| Command | What it does |
+|---|---|
+| `zdev mutagen status` | One line per synced directory with its session's state |
+| `zdev mutagen flush` | Wait until everything is synced |
+| `zdev mutagen reset` | Recreate the sync sessions; the host's version wins where the two differ |
+| `zdev mutagen repair-git` | Resolve `.git` sync conflicts with an agent sandbox |
 
-`zdev mutagen status` reports one line per synced directory, with the state of that mount's own sync session.
+More in [File sync](file-sync.md).
 
-## Maintenance
+## Coding agents
 
-```bash
-zdev cleanup         # Prune resources no live project owns
-zdev cleanup --force # ...without the confirmation prompt
-zdev cleanup --purge-missing # ...including projects whose directory is missing, with their volumes
-```
+| Command | What it does |
+|---|---|
+| `zdev claude [service] [args]` | Claude Code in a sandbox of the project; every argument after it goes to Claude, `--help` included |
+| `zdev pi [service] [args]` | The same for pi |
+| `zdev agent run claude\|pi [service] [args]` | The two above, spelled out |
+| `zdev agent setup [claude\|pi]` | Get the agent's build, check the login, give the project a GitHub or GitLab token |
+| `zdev agent update [claude\|pi]` | Get the newest release now (default: both) |
+| `zdev agent credentials` | List the tokens sandboxes get and which projects get them |
+| `zdev agent credentials add <name>` | Add a token; asks for what isn't given as `--host`, `--env`, `--command`/`--secret`/`--file`, `--preset npm\|anthropic` |
+| `zdev agent credentials grant\|revoke <name> [--all]` | For this project, or every project |
+| `zdev agent credentials test <name>` | Read it as a session would; prints its length, never the value |
+| `zdev agent credentials remove <name>` | Delete it and every grant of it |
 
-`zdev cleanup` lists what it would delete and asks before touching anything. It covers containers and volumes that no registered project's current config references, networks that no project or link owns, and state entries whose project directory is gone from disk. A project whose directory is missing keeps its volumes (its databases) and its registration, since the directory may only be away for now (an unmounted drive, a moved checkout); cleanup lists them, and `--purge-missing` removes them once they are gone for good.
+`zdev stop` and `zdev down` end the project's sandboxes. More in [Agents](agents.md).
 
-Networks matter more than their size suggests: Docker's default address pool runs out after roughly 31 of them, and every project that was started and then deleted without `zdev down` leaves one behind. A network is kept whenever any container still references it, stopped ones included, because a container pins its network by ID and would otherwise refuse to start. A project whose config cannot be read is skipped with a warning and everything belonging to it is preserved.
+## zdev itself
+
+| Command | What it does |
+|---|---|
+| `zdev systemcheck` | Check Docker, DNS, certificates and helper tools |
+| `zdev systemcheck --install-ca` | Install the local certificate authority |
+| `zdev self-update` | Update zdev to the newest release |
+| `zdev version` | Print the version |
+| `zdev completion <shell>` | Print a shell completion script |
+
+## Deprecated
+
+These still work, are hidden from `zdev --help`, and print what replaces them.
+
+| Command | Use instead |
+|---|---|
+| `zdev mail`, `zdev db`, `zdev redis`, `zdev docs` | `zdev open mail`, `db`, `redis`, `docs` |
+| `zdev volumes` | `zdev status` for the project's volumes, `docker volume ls` for all |
+| `zdev <name>` for `.zdev/commands/<name>.just`, `zdev step` | `zdev run <name>` after `zdev run --convert-just` |

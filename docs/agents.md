@@ -6,6 +6,14 @@ zdev is built so an AI coding agent (Claude Code, Cursor, Copilot, ...) can run 
 
 `zdev claude` starts Claude Code in a container of your project instead of on your machine. The container is built from a service's image (default `app`), so Claude has the project's own toolchain (cargo, pnpm, php, ...), the same source, environment and network as the app, and nothing else: no Docker socket, no access to your machine or its localhost services, no other projects' files. It is removed when the session ends; the source, Claude's memory and the conversation stay.
 
+**A first session takes three steps:**
+
+1. `zdev agent setup` in the project. It downloads Claude Code for the project's image, checks the login and offers to give the sandbox a GitHub or GitLab token, so Claude can push and open pull requests.
+2. `zdev claude`.
+3. `/login` inside Claude, once. Every later sandbox shares that login.
+
+The image needs `bash` and `git`; when they are missing, `zdev claude` names the lines to add. Everything below this is reference: what the sandbox can and can't do, how it is secured, and the settings.
+
 ```bash
 zdev claude                      # Claude in the app service's image
 zdev claude --continue           # continue the last conversation (arguments go to Claude unchanged)

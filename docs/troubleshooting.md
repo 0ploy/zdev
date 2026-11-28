@@ -4,9 +4,9 @@
 
 `0ploy.dev` uses wildcard DNS pointing to `127.0.0.1`. If it doesn't work:
 
-1. Check: `dig my-app.0ploy.dev`
-2. Corporate VPNs sometimes block external DNS - try a different network
-3. Add entries to `/etc/hosts` as a workaround
+1. Check: `dig my-app.0ploy.dev` should answer `127.0.0.1`.
+2. No answer at all: many home and office routers drop DNS answers that point at 127.0.0.1 (DNS rebinding protection). Run `zdev dns enable`: it resolves the zdev domain on your machine and leaves all other DNS alone ([HTTPS and DNS](https-and-dns.md)).
+3. Corporate VPNs sometimes block external DNS: `zdev dns enable` covers that too.
 
 ## "Can't reach another project's URL from a container"
 
@@ -29,6 +29,10 @@ zdev logs -f app    # check what's happening
 zdev mutagen status   # check if Mutagen is running
 zdev mutagen reset    # recreate sync sessions if stuck
 ```
+
+## A mounted file is stale in the container
+
+A bind mount of a single file is resolved to an inode, not a name. When an editor (or any tool that writes a temp file and renames it into place) replaces the file, the container keeps the old, deleted one: the host copy looks fine while the container reads stale content or nothing at all. `zdev status` reports which service and which path; `zdev restart <service>` reattaches the mount.
 
 ## "Port already in use"
 
@@ -79,3 +83,5 @@ services:
 
 Then apply with `zdev update`. Any framework that generates absolute URLs while running behind
 a reverse proxy needs similar awareness.
+
+More on particular stacks (pnpm, Composer, asset builds, trusted proxies): [Stack notes](stack-notes.md).

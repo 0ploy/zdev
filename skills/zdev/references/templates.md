@@ -10,8 +10,8 @@ my-template/
   .zdev/
     config.yaml              # Container config, routing, volumes, mutagen
     Dockerfile               # Optional: custom dev image, referenced via dockerfile:
-    run/
-      setup.toml             # Setup command (zdev run setup)
+    scaffold.sh              # Optional: generates the project once, during zdev create
+    run/                     # Optional: project commands (zdev run <name>)
   README.md
 ```
 
@@ -41,7 +41,10 @@ pnpm dlx nuxi@latest init . --template minimal --no-install --packageManager pnp
 
 The reference implementation is `0ploy/zdev-template-nuxt4`. The rest of this file covers the older setup-command scaffolding approach. (Older templates still ship `.zdev/commands/setup.just`, run as `zdev setup`; just is deprecated, convert with `zdev run --convert-just`.)
 
-## The .setup-complete Pattern (setup-command scaffolding)
+## Legacy: the .setup-complete pattern (setup-command scaffolding)
+
+Everything from here to "Forwarding colon-namespaced CLIs" describes existing templates. Don't
+build a new template this way: use the hook above and install at boot.
 
 Scaffolding inside the setup command must solve a circular dependency: the container needs to be running for `zdev exec`
 (used by setup), but the app can't start until setup completes.
@@ -70,7 +73,7 @@ picks up new packages without re-running setup.
 **In mutagen.ignore** - `.setup-complete` MUST be ignored so it persists in the container
 volume independently of the host.
 
-## Writing the setup command (`.zdev/run/setup.toml`)
+## Legacy: writing the setup command (`.zdev/run/setup.toml`)
 
 Setup runs on the **host** (`zdev run setup`), uses `zdev exec` for container commands. The
 interactive terminal from `zdev exec` is important - framework prompts work here but would crash in
@@ -115,7 +118,7 @@ zdev exec app php bin/console "$@"
 
 `zdev run console cache:clear` -> `bin/console cache:clear`.
 
-## Handling Framework Scaffolding
+## Legacy: scaffolding from the setup command
 
 When the framework has a create command that expects an empty directory:
 
@@ -126,7 +129,7 @@ On macOS with Mutagen, `.zdev` is ignored so the container sees an empty `/app`.
 
 Example - Nuxt (current `nuxi init` needs an explicit `--template` in a non-TTY):
 
-```just
+```sh
 zdev exec app pnpm dlx nuxi@latest init . --template minimal --packageManager pnpm --gitInit=false --force
 zdev exec app npx nuxi prepare           # triggers module dep prompts interactively
 zdev exec app pnpm approve-builds --all  # approves native module build scripts (esbuild etc.)
@@ -146,7 +149,7 @@ NOT for Node.js/pnpm (symlink-based store with absolute paths).
 
 Example - Symfony:
 
-```just
+```sh
 zdev exec app symfony new /tmp/app --no-git
 zdev exec app sh -c "cp -r /tmp/app/. /app/ && rm -rf /tmp/app"
 zdev exec app sh -c "echo '.setup-complete' >> .gitignore && touch .setup-complete"

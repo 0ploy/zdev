@@ -77,8 +77,8 @@ Both the job and the Make target run packages serially (`-p 1`) because multiple
 
 1. Create `cmd/<name>.go` with a Cobra command
 2. Register with `rootCmd.AddCommand()` in `init()`
-3. If the command needs Docker, call `requireDocker(ctx)` at the top of `RunE`
-4. Follow the existing pattern: context with timeout, `project.Load()`, return errors
+3. Use `withProject` (Docker + the loaded project) or `withDocker` (Docker only) from `cmd/shared.go`: they create the timeout context, check that Docker runs and load the project. Without the check users get a low-level Docker error instead of "Docker isn't running".
+4. Return errors; don't print and exit
 
 ```go
 var myCmd = &cobra.Command{
@@ -92,18 +92,10 @@ func init() {
 }
 
 func runMyCommand(cmd *cobra.Command, args []string) error {
-    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-    defer cancel()
-
-    if err := requireDocker(ctx); err != nil {
-        return err
-    }
-
-    proj, err := project.Load()
-    if err != nil {
-        return err
-    }
-    // ...
+    return withProject(30*time.Second, func(ctx context.Context, proj *project.Project) error {
+        // ...
+        return nil
+    })
 }
 ```
 

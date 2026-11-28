@@ -11,7 +11,7 @@ description: |
   `.zdev/commands/*.just` justfiles (`zdev run --convert-just`).
   Also trigger when the user wants to create an zdev template, scaffold a new project template,
   build a starter template for a framework, or asks about `zdev create`, template authoring,
-  the setup command, or the .setup-complete pattern.
+  the `.zdev/scaffold.sh` create-time hook, or the older setup command and .setup-complete pattern.
   Also trigger for secrets in the dev environment: 1Password integration, `op-env://` references,
   the `op-env:` service field, moving API keys or passwords out of committed config or `.env`
   files, rotating secrets, or "how do I share dev secrets with my team".
