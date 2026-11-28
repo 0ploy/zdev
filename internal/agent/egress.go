@@ -47,6 +47,10 @@ type EgressEntry struct {
 	// one request on an intercepted connection ("GET /path 200").
 	Credential string
 	Request    string
+	// Status is the host's answer to that request (0 when it failed), and
+	// Swapped whether the request carried the token.
+	Status  int
+	Swapped bool
 }
 
 // Egress is the host side of the proxy for one session.

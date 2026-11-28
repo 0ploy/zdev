@@ -286,10 +286,15 @@ func TestEgressInterceptSwapsCredential(t *testing.T) {
 	}
 	tc.Close()
 	time.Sleep(50 * time.Millisecond)
+	answered := false
 	for _, en := range *entries {
 		if strings.Contains(fmt.Sprint(en), "ghp_REAL") {
 			t.Errorf("the token reached the log: %+v", en)
 		}
+		answered = answered || (en.Request != "" && en.Swapped && en.Status == 200)
+	}
+	if !answered {
+		t.Errorf("no request entry with the answer to a swapped token: %+v", *entries)
 	}
 }
 

@@ -237,11 +237,11 @@ func (e *Egress) intercept(ctx context.Context, client net.Conn, host, addr stri
 		res, err := transport.RoundTrip(req.WithContext(ctx))
 		line := req.Method + " " + req.URL.Path
 		if err != nil {
-			e.logRequest(host, entry.Port, cred.Name, line+" failed: "+err.Error(), swapped)
+			e.logRequest(host, entry.Port, cred.Name, line+" failed: "+err.Error(), 0, swapped)
 			writeRefusal(tc, http.StatusBadGateway, &refusal{"unreachable", host + ": " + err.Error()})
 			return
 		}
-		e.logRequest(host, entry.Port, cred.Name, fmt.Sprintf("%s %d", line, res.StatusCode), swapped)
+		e.logRequest(host, entry.Port, cred.Name, fmt.Sprintf("%s %d", line, res.StatusCode), res.StatusCode, swapped)
 		res.Proto, res.ProtoMajor, res.ProtoMinor = "HTTP/1.1", 1, 1
 		if res.ContentLength < 0 && len(res.TransferEncoding) == 0 {
 			res.TransferEncoding = []string{"chunked"} // HTTP/2 upstream: keep the connection usable
@@ -254,14 +254,14 @@ func (e *Egress) intercept(ctx context.Context, client net.Conn, host, addr stri
 	}
 }
 
-func (e *Egress) logRequest(host string, port int, credential, request string, swapped bool) {
+func (e *Egress) logRequest(host string, port int, credential, request string, status int, swapped bool) {
 	if e.Log == nil {
 		return
 	}
 	if !swapped {
 		request += " (no placeholder)"
 	}
-	e.Log(EgressEntry{Time: time.Now(), Host: host, Port: port, Credential: credential, Request: request})
+	e.Log(EgressEntry{Time: time.Now(), Host: host, Port: port, Credential: credential, Request: request, Status: status, Swapped: swapped})
 }
 
 // PEMBundle appends the session CA to a trust bundle.

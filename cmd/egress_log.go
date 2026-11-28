@@ -23,6 +23,9 @@ type egressLog struct {
 	f       *os.File
 	hosts   map[string]int    // allowed connections per host
 	refused map[string]string // host -> reason code
+	// rejected holds the credentials whose token a host last answered with
+	// 401: expired or revoked, most likely.
+	rejected map[string]string // credential -> host
 }
 
 // egressLogKeep is how long session logs are kept.
@@ -32,7 +35,7 @@ const egressLogKeep = 30 * 24 * time.Hour
 // summary still works), after removing every project's logs older than
 // egressLogKeep.
 func newEgressLog(project, sessionID string) *egressLog {
-	l := &egressLog{hosts: map[string]int{}, refused: map[string]string{}}
+	l := &egressLog{hosts: map[string]int{}, refused: map[string]string{}, rejected: map[string]string{}}
 	logs := filepath.Join(config.GetZdevHome(), "agent", "logs")
 	old, _ := filepath.Glob(filepath.Join(logs, "*", "*.log"))
 	for _, f := range old {
@@ -53,7 +56,17 @@ func (l *egressLog) record(e agent.EgressEntry) {
 	defer l.mu.Unlock()
 	switch {
 	case e.Request != "":
-		// one request on an intercepted connection; the connection is counted below
+		// One request on an intercepted connection; the connection is counted
+		// below. Only requests that carried the token say something about it
+		// (git asks without one first and gets a 401), and the last answer
+		// counts: a token can expire during the session.
+		switch {
+		case !e.Swapped || e.Status == 0:
+		case e.Status == 401:
+			l.rejected[e.Credential] = e.Host
+		case e.Status < 400:
+			delete(l.rejected, e.Credential)
+		}
 	case e.Refused != "":
 		l.refused[e.Host] = e.Refused
 	default:
@@ -78,7 +91,7 @@ func (l *egressLog) record(e agent.EgressEntry) {
 func (l *egressLog) summary() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.hosts) == 0 && len(l.refused) == 0 {
+	if len(l.hosts) == 0 && len(l.refused) == 0 && len(l.rejected) == 0 {
 		return ""
 	}
 	hosts := make([]string, 0, len(l.hosts))
@@ -101,6 +114,14 @@ func (l *egressLog) summary() string {
 		}
 		sort.Strings(r)
 		s += fmt.Sprintf("\nRefused: %s", strings.Join(r, ", "))
+	}
+	if len(l.rejected) > 0 {
+		var r []string
+		for cred, host := range l.rejected {
+			r = append(r, cred+" (by "+host+")")
+		}
+		sort.Strings(r)
+		s += fmt.Sprintf("\nToken rejected (401), expired or revoked? %s: check with `zdev agent credentials test <name>`", strings.Join(r, ", "))
 	}
 	if l.path != "" {
 		s += "\nLog: " + l.path

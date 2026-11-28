@@ -190,6 +190,10 @@ func runSandbox(ctx context.Context, gcfg *config.GlobalConfig, s sandboxSpec) (
 		"PATH":         info.Path + ":/opt/zdev/bin:" + filepath.Dir(ag.argv(nil, "")[0]) + ":" + agent.SandboxToolsMount,
 		"SHELL":        "/bin/bash",
 		"ZDEV_SANDBOX": container,
+		// gh and glab are pinned by zdev: their update notices are noise the
+		// agent can't act on, and the check is one more request per command.
+		"GH_NO_UPDATE_NOTIFIER": "1",
+		"GLAB_CHECK_UPDATE":     "false",
 	}
 	for k, v := range setup.Env {
 		env[k] = v
