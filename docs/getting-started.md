@@ -129,7 +129,7 @@ zdev agent setup      # once per project: gets Claude Code, checks the login, of
 zdev claude
 ```
 
-Claude Code runs in a container built from the `app` service's image: it has the project's toolchain and source, reaches the project's services, and can run `zdev exec`, `zdev logs` and `zdev start` for this project. It can't reach your machine, your other projects or your tokens. Log in with `/login` the first time. The sandbox needs `bash` and `git` in the image; when they are missing (as in `node:alpine`), `zdev claude` prints the Dockerfile lines that add them. More: [Agents](agents.md).
+Claude Code runs in a container built from the `app` service's image: it has the project's toolchain and source, reaches the project's services, and can run `zdev exec`, `zdev logs` and `zdev start` for this project. The sandbox itself can't reach your machine, your other projects or your tokens. That holds for the sandbox container only: a command Claude runs in the app's container with `zdev exec` has that container's normal network. Log in with `/login` the first time. The sandbox needs `bash` and `git` in the image; when they are missing (as in `node:alpine`), `zdev claude` prints the Dockerfile lines that add them. More: [Agents](agents.md).
 
 To let an agent that runs on your machine operate zdev instead, install the skill: `npx skills add 0ploy/zdev`.
 
