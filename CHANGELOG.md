@@ -1,3 +1,10 @@
+## v0.15.1
+
+### Features
+
+- **An agent session says when a token was rejected.** When a host answers 401 to a request that carried one of your credentials, the summary at the end of `zdev claude` and `zdev pi` names the credential and the host: the token has expired or was revoked, most likely. `zdev agent credentials test <name>` checks it.
+- **`gh` and `glab` in a sandbox no longer check for updates.** zdev pins both, so their update notices were noise the agent couldn't act on, and one more request per command.
+
 ## v0.15.0
 
 Coding agents get a sandbox: `zdev claude` and `zdev pi` run Claude Code and pi
