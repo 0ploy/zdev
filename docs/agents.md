@@ -94,7 +94,7 @@ npx skills add 0ploy/zdev
 
 The skill teaches the agent how zdev works and loads automatically whenever a project has a `.zdev/` folder or the conversation is about zdev. It covers:
 
-- **Operating a project:** starting and stopping, running commands in containers (`zdev exec`), logs, applying config changes (`zdev update`, not `restart`).
+- **Operating a project:** starting and stopping, running commands in containers (`zdev exec`), logs, applying config changes (`zdev start` or `zdev update`, not `restart <service>`).
 - **Project commands:** listing and running `zdev run` jobs, writing new job files, converting old justfiles.
 - **Configuration:** writing `.zdev/config.yaml`, with ready-made examples for common stacks.
 - **Adding zdev to an existing repository** step by step, including the usual stack pitfalls (dev server bound to `0.0.0.0`, database host, Mailpit, file sync ignores).
@@ -113,7 +113,7 @@ Agents without the skill (or a teammate's different tool) still read your projec
 - Start with `zdev start`; the app runs at https://<project>.0ploy.dev.
 - Run tools inside containers: `zdev exec app <command>` (never on the host, never raw `docker`).
 - Project tasks: `zdev run` lists them, `zdev run <cmd> [job] [args]` runs one.
-- After editing `.zdev/config.yaml`, apply it with `zdev update` (`zdev restart` keeps the old container).
+- After editing `.zdev/config.yaml`, apply it with `zdev start` or `zdev update`, which are the same (`zdev restart <service>` keeps the old container).
 - Inside containers, other services are reached by name (`db:5432`, `mail:1025`), not `localhost`.
 ```
 

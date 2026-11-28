@@ -399,8 +399,18 @@ func isPortAvailable(protocol, hostPort string) bool {
 	return listener.Close() == nil
 }
 
-// Start starts all project services
+// Start brings the project in line with its config and starts it: missing
+// containers are created, changed ones recreated, stopped ones started,
+// containers of services no longer in the config removed. Running services
+// whose config is unchanged are left alone.
 func (p *Project) Start(ctx context.Context) error {
+	_, err := p.start(ctx, nil)
+	return err
+}
+
+// Update is Start, reporting whether anything was created, recreated or
+// removed (`zdev update` is an alias of `zdev start`).
+func (p *Project) Update(ctx context.Context) (bool, error) {
 	return p.start(ctx, nil)
 }
 
@@ -411,56 +421,75 @@ func (p *Project) StartService(ctx context.Context, name string) error {
 	if _, ok := p.Config.Services[name]; !ok {
 		return fmt.Errorf("service %q not found in project config (available: %s)", name, strings.Join(p.ServiceNames(), ", "))
 	}
-	return p.start(ctx, map[string]bool{name: true})
+	_, err := p.start(ctx, map[string]bool{name: true})
+	return err
 }
 
-// start is the shared implementation behind Start and StartService.
-// When filter is nil all services run; otherwise only services whose names
-// are keys with a true value are started. Port checks, Mutagen finalization,
-// and state/shared/link wiring all respect the same filter so single-service
-// starts don't touch unrelated state.
-func (p *Project) start(ctx context.Context, filter map[string]bool) error {
+// start is the shared implementation behind Start, Update and StartService.
+// When filter is nil all services converge; otherwise only services whose
+// names are keys with a true value. Port checks, the sync and the recreate
+// decisions all respect the same filter so single-service starts don't touch
+// unrelated containers. Reports whether a container was created, recreated
+// or removed.
+func (p *Project) start(ctx context.Context, filter map[string]bool) (bool, error) {
 	if err := p.checkProjectIdentity(); err != nil {
-		return err
+		return false, err
 	}
 	defer p.pruneReplacedBuilds(ctx)
 
+	// Containers of services that left the config, so their routes and host
+	// ports don't linger. Not on a single-service start.
+	changed := false
+	if len(filter) == 0 {
+		removed, err := p.removeStaleProjectContainers(ctx)
+		if err != nil {
+			return false, err
+		}
+		changed = removed
+	}
+
 	// Check port availability before starting anything
 	if err := p.checkPortAvailability(ctx, filter); err != nil {
-		return err
+		return changed, err
 	}
 
-	// Before any container is built: its config mounts the CA copy.
+	// Before any container is built or compared: its config mounts the CA copy.
 	p.ensureCATrustFiles(ctx)
 
+	// Every container below is built from this one Mutagen state. A
+	// container built with `mutagenEnabled=false` while the project has sync
+	// mounts silently swaps the named sync volume for a raw bind mount,
+	// dropping anything in the Mutagen ignore list (vendor/) that lived only
+	// inside the volume.
 	m, mutagenMounts, mutagenMountMap, err := p.prepareMutagen(ctx)
 	if err != nil {
-		return err
+		return changed, err
 	}
-	mutagenEnabled := m != nil
 
 	// Create project network if it doesn't exist
 	networkName := p.NetworkName()
 	networkExists, err := p.Runtime.NetworkExists(ctx, networkName)
 	if err != nil {
-		return fmt.Errorf("failed to check network: %w", err)
+		return changed, fmt.Errorf("failed to check network: %w", err)
 	}
 
 	if !networkExists {
 		fmt.Printf("Creating network %s...\n", networkName)
 		if err := p.Runtime.CreateNetwork(ctx, networkName); err != nil {
-			return fmt.Errorf("failed to create network: %w", err)
+			return changed, fmt.Errorf("failed to create network: %w", err)
 		}
 	}
 
 	// Create project volumes if they don't exist
 	if err := p.ensureNamedVolumes(ctx); err != nil {
-		return err
+		return changed, err
 	}
 
-	// Sync first, so every service finds its directories filled. Only the
-	// mounts of the services being started, so a single-service start
-	// doesn't touch sessions tied to other services.
+	// Sync first, so every service finds its directories filled, and on
+	// every start: Mutagen-only changes (owner/group/mode, ignores) are
+	// picked up when no container changes too. Only the mounts of the
+	// services being started, so a single-service start doesn't touch
+	// sessions tied to other services.
 	syncedMounts := mutagenMounts
 	if len(filter) > 0 {
 		syncedMounts = nil
@@ -472,7 +501,6 @@ func (p *Project) start(ctx context.Context, filter map[string]bool) error {
 	}
 	blocked := p.syncMounts(ctx, m, syncedMounts)
 
-	// Start services (filtered)
 	for serviceName, serviceCfg := range p.Config.Services {
 		if len(filter) > 0 && !filter[serviceName] {
 			continue
@@ -480,28 +508,79 @@ func (p *Project) start(ctx context.Context, filter map[string]bool) error {
 		if blocked[serviceName] != nil {
 			continue
 		}
-		if err := p.startServiceWithMutagen(ctx, serviceName, serviceCfg, mutagenEnabled, mutagenMountMap); err != nil {
-			return fmt.Errorf("failed to start service %s: %w", serviceName, err)
+		serviceChanged, err := p.convergeService(ctx, serviceName, serviceCfg, m != nil, mutagenMountMap)
+		if err != nil {
+			return changed, err
 		}
+		changed = changed || serviceChanged
 	}
 
 	// A sync failure must not skip registration: the other containers exist
 	// either way, and an unregistered project loses its routing and link
 	// wiring on top of the sync problem. Report both.
-	syncErr := blockedError(blocked)
-
-	err = errors.Join(syncErr, p.registerAndConnect(ctx))
-	p.warnOutdatedServices(ctx, filter)
-	return err
+	return changed, errors.Join(blockedError(blocked), p.registerAndConnect(ctx))
 }
 
-// warnOutdatedServices tells the user when start/restart reused a container
-// whose config no longer matches what zdev would create now - a config edit,
-// or a zdev upgrade that changed container setup (e.g. the CA mounts).
-// Start deliberately keeps existing containers; only `zdev update`
-// recreates. Checked after starting, so a container start just recreated
-// (rebuilt image, stale network) doesn't count. Best effort: a Docker error
-// here only skips the hint.
+// convergeService makes one service's container match the config and run:
+// created when missing, recreated when its config hash, its dockerfile:
+// image or (with RefreshSecrets) its secrets changed, started when stopped.
+// Reports whether it was created or recreated.
+func (p *Project) convergeService(ctx context.Context, serviceName string, svc config.ServiceConfig, mutagenEnabled bool, mutagenMounts MutagenMounts) (bool, error) {
+	exists, err := p.Runtime.ContainerExists(ctx, p.ContainerName(serviceName))
+	if err != nil {
+		return false, err
+	}
+
+	recreate := false
+	if exists {
+		recreate, err = p.serviceNeedsRecreate(ctx, serviceName, svc)
+		if err != nil {
+			return false, err
+		}
+		if !recreate {
+			recreate, err = p.serviceBuildStale(ctx, serviceName, svc)
+			if err != nil {
+				return false, err
+			}
+		}
+		if !recreate && p.RefreshSecrets {
+			recreate, err = p.serviceSecretsStale(ctx, serviceName, svc)
+			if err != nil {
+				return false, err
+			}
+			if !recreate && p.serviceUsesSecrets(svc) {
+				fmt.Printf("Secrets unchanged for service %s\n", serviceName)
+			}
+		}
+	}
+
+	if recreate {
+		fmt.Printf("Recreating service %s...\n", serviceName)
+		// Build/pull the image and resolve secrets before touching the old
+		// container, so a broken Dockerfile, a mistyped image tag or a
+		// 1Password failure leaves it in place.
+		if err := p.ensureServiceImage(ctx, serviceName, svc); err != nil {
+			return false, fmt.Errorf("service %s kept as is: %w", serviceName, err)
+		}
+		if err := p.prefetchSecrets(ctx, serviceName, svc); err != nil {
+			return false, err
+		}
+		if err := p.removeServiceContainer(ctx, serviceName); err != nil {
+			return false, err
+		}
+	}
+
+	if err := p.startServiceWithMutagen(ctx, serviceName, svc, mutagenEnabled, mutagenMounts); err != nil {
+		return false, fmt.Errorf("failed to start service %s: %w", serviceName, err)
+	}
+	return recreate || !exists, nil
+}
+
+// warnOutdatedServices tells the user when `zdev restart <service>` bounced
+// a container whose config no longer matches what zdev would create now - a
+// config edit, or a zdev upgrade that changed container setup (e.g. the CA
+// mounts). A single-service restart keeps the container; `zdev start`
+// recreates. Best effort: a Docker error here only skips the hint.
 func (p *Project) warnOutdatedServices(ctx context.Context, filter map[string]bool) {
 	var outdated []string
 	for name, svc := range p.Config.Services {
@@ -521,10 +600,10 @@ func (p *Project) warnOutdatedServices(ctx context.Context, filter map[string]bo
 	}
 	sort.Strings(outdated)
 	if len(outdated) == 1 {
-		fmt.Printf("Service %s runs with an outdated config - run 'zdev update' to apply the changes\n", outdated[0])
+		fmt.Printf("Service %s runs with an outdated config - run 'zdev start' to apply the changes\n", outdated[0])
 		return
 	}
-	fmt.Printf("Services %s run with an outdated config - run 'zdev update' to apply the changes\n", strings.Join(outdated, ", "))
+	fmt.Printf("Services %s run with an outdated config - run 'zdev start' to apply the changes\n", strings.Join(outdated, ", "))
 }
 
 // startServiceWithMutagen starts a service with optional Mutagen volume transformation
@@ -550,26 +629,11 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 
 	// A build earlier in this run (for the sync container) counts too.
 	rebuilt = rebuilt || (svc.Dockerfile != "" && p.builtImages[p.buildImageTag(name, svc)])
-	synced := mutagenEnabled && mutagenMounts.Has(name)
 
-	running := false
-	if exists {
-		if running, err = p.Runtime.IsContainerRunning(ctx, containerName); err != nil {
-			return err
-		}
-	}
-
-	if exists && (rebuilt || (synced && !running && p.legacyGated(ctx, name))) {
+	if exists && rebuilt {
 		// The image was rebuilt under the container - recreate it so the
-		// running service actually uses the new image. Or the container
-		// comes from a zdev that held it at a sync gate inside the
-		// container: nothing opens that gate anymore, so starting it would
-		// leave it waiting. (A running one is past the gate and stays.)
-		if rebuilt {
-			fmt.Printf("Recreating service %s with rebuilt image...\n", name)
-		} else {
-			fmt.Printf("Recreating service %s (it no longer waits for the file sync inside the container)...\n", name)
-		}
+		// running service actually uses the new image.
+		fmt.Printf("Recreating service %s with rebuilt image...\n", name)
 		// Resolve before touching the old container so failures preserve it.
 		if err := p.prefetchSecrets(ctx, name, svc); err != nil {
 			return err
@@ -578,6 +642,11 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 			return err
 		}
 	} else if exists {
+		running, err := p.Runtime.IsContainerRunning(ctx, containerName)
+		if err != nil {
+			return err
+		}
+
 		if running {
 			fmt.Printf("Service %s is already running\n", name)
 			return nil
@@ -992,145 +1061,6 @@ func (p *Project) Down(ctx context.Context, removeVolumes bool) error {
 	return nil
 }
 
-// Update checks for config changes and recreates containers as needed
-// Returns true if any changes were made
-func (p *Project) Update(ctx context.Context) (bool, error) {
-	if err := p.checkProjectIdentity(); err != nil {
-		return false, err
-	}
-	defer p.pruneReplacedBuilds(ctx)
-
-	updated, err := p.removeStaleProjectContainers(ctx)
-	if err != nil {
-		return false, err
-	}
-
-	// Check port availability for new ports
-	if err := p.checkPortAvailability(ctx, nil); err != nil {
-		return updated, err
-	}
-
-	// Before the drift compare: the expected config mounts the CA copy.
-	p.ensureCATrustFiles(ctx)
-
-	// Ensure network exists
-	networkName := p.NetworkName()
-	networkExists, err := p.Runtime.NetworkExists(ctx, networkName)
-	if err != nil {
-		return false, fmt.Errorf("failed to check network: %w", err)
-	}
-
-	if !networkExists {
-		// Project not started yet, just run Start
-		return true, p.Start(ctx)
-	}
-
-	// Ensure volumes exist
-	if err := p.ensureNamedVolumes(ctx); err != nil {
-		return false, err
-	}
-
-	// Every recreated service below is built from this one Mutagen state.
-	// A container built with `mutagenEnabled=false` while the project has
-	// sync mounts silently swaps the named sync volume for a raw bind mount,
-	// dropping anything in the Mutagen ignore list (vendor/) that lived only
-	// inside the volume.
-	mDaemon, mutagenMounts, mutagenMountMap, err := p.prepareMutagen(ctx)
-	if err != nil {
-		return updated, err
-	}
-	// Sync before any service is (re)created, on every update: Mutagen-only
-	// changes (owner/group/mode, ignores) are picked up on otherwise no-op
-	// updates too. A no-op without Mutagen or sync mounts.
-	blocked := p.syncMounts(ctx, mDaemon, mutagenMounts)
-	startService := func(serviceName string, svc config.ServiceConfig) error {
-		return p.startServiceWithMutagen(ctx, serviceName, svc, mDaemon != nil, mutagenMountMap)
-	}
-
-	// Check each service for changes
-	for serviceName, svc := range p.Config.Services {
-		if blocked[serviceName] != nil {
-			continue
-		}
-		changed, err := p.updateService(ctx, serviceName, svc, startService)
-		if err != nil {
-			return updated, err
-		}
-		updated = updated || changed
-	}
-
-	return updated, errors.Join(blockedError(blocked), p.registerAndConnect(ctx))
-}
-
-type updateServiceStarter func(string, config.ServiceConfig) error
-
-func (p *Project) updateService(ctx context.Context, serviceName string, svc config.ServiceConfig, start updateServiceStarter) (bool, error) {
-	containerName := p.ContainerName(serviceName)
-	exists, err := p.Runtime.ContainerExists(ctx, containerName)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		fmt.Printf("Creating service %s...\n", serviceName)
-		if err := start(serviceName, svc); err != nil {
-			return false, fmt.Errorf("failed to start service %s: %w", serviceName, err)
-		}
-		return true, nil
-	}
-
-	needsRecreate, err := p.serviceNeedsRecreate(ctx, serviceName, svc)
-	if err != nil {
-		return false, err
-	}
-	if !needsRecreate {
-		needsRecreate, err = p.serviceBuildStale(ctx, serviceName, svc)
-		if err != nil {
-			return false, err
-		}
-	}
-	if !needsRecreate && p.RefreshSecrets {
-		needsRecreate, err = p.serviceSecretsStale(ctx, serviceName, svc)
-		if err != nil {
-			return false, err
-		}
-		if !needsRecreate && p.serviceUsesSecrets(svc) {
-			fmt.Printf("Secrets unchanged for service %s\n", serviceName)
-		}
-	}
-
-	if needsRecreate {
-		fmt.Printf("Recreating service %s...\n", serviceName)
-		// Build/pull the image and resolve secrets before touching the old
-		// container, so a broken Dockerfile, a mistyped image tag or a
-		// 1Password failure leaves it in place.
-		if err := p.ensureServiceImage(ctx, serviceName, svc); err != nil {
-			return false, fmt.Errorf("service %s kept as is: %w", serviceName, err)
-		}
-		if err := p.prefetchSecrets(ctx, serviceName, svc); err != nil {
-			return false, err
-		}
-		if err := p.removeServiceContainer(ctx, serviceName); err != nil {
-			return false, err
-		}
-		if err := start(serviceName, svc); err != nil {
-			return false, fmt.Errorf("failed to start service %s: %w", serviceName, err)
-		}
-		return true, nil
-	}
-
-	running, err := p.Runtime.IsContainerRunning(ctx, containerName)
-	if err != nil {
-		return false, err
-	}
-	if !running {
-		fmt.Printf("Starting service %s...\n", serviceName)
-		if err := p.startContainer(ctx, serviceName); err != nil {
-			return false, fmt.Errorf("failed to start service %s: %w", serviceName, err)
-		}
-	}
-	return false, nil
-}
-
 // serviceNeedsRecreate checks if a service container needs to be recreated.
 // It compares the configHashLabel stamped at creation time against the hash
 // of the freshly built expected config. Any drift in image, env, volumes,
@@ -1349,7 +1279,7 @@ func (p *Project) Restart(ctx context.Context) error {
 // project-wide setup (network, volumes, state, shared services) since
 // those are assumed to already be in place from a prior `zdev start`.
 // The service's sync is brought up to date before it starts again.
-// To pick up config changes, use `zdev update` instead.
+// To pick up config changes, use `zdev start` instead.
 func (p *Project) RestartService(ctx context.Context, name string) error {
 	if err := p.requireService(name); err != nil {
 		return err
@@ -1367,7 +1297,7 @@ func (p *Project) RestartService(ctx context.Context, name string) error {
 	serviceMounts := p.serviceMutagenMounts(name)
 	if len(serviceMounts) > 0 && p.legacyGated(ctx, name) {
 		// Restart reuses the container in place and has no create path.
-		return fmt.Errorf("service %s was created by an older zdev and would wait for a file sync signal that no longer comes - run 'zdev update' once to recreate it", name)
+		return fmt.Errorf("service %s was created by an older zdev and would wait for a file sync signal that no longer comes - run 'zdev start' once to recreate it", name)
 	}
 
 	running, err := p.Runtime.IsContainerRunning(ctx, containerName)

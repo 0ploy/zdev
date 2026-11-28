@@ -12,19 +12,36 @@ import (
 )
 
 var (
-	startQuiet   bool
-	startBuild   bool
-	startNoBuild bool
+	startQuiet          bool
+	startBuild          bool
+	startNoBuild        bool
+	startRefreshSecrets bool
 )
 
 var startCmd = &cobra.Command{
-	Use:   "start [service]",
-	Short: "Start the project or a single service",
-	Long: `Start project services.
+	Use:     "start [service]",
+	Aliases: []string{"update"},
+	Short:   "Start the project, or apply config changes to a running one",
+	Long: `Bring the project in line with its config and start it.
 
-Without arguments, starts every service in the project.
-With a service name, starts only that one (project-wide setup like
-network and volumes still runs idempotently).`,
+Run it to start a project and again after every change to the config: it
+creates what is missing, recreates the services whose config changed, starts
+what is stopped and removes the containers of services no longer in the
+config. Running services whose config is unchanged are left alone.
+
+A service is recreated when its image, environment, volumes, command,
+working directory, routing, labels or ports changed, or the Dockerfile of a
+dockerfile: image. A recreated container starts from its image again:
+anything written outside its volumes is gone.
+
+Changed 1Password secrets (op-env: attachments and op-env:// references)
+are NOT detected automatically - pass --refresh-secrets to check
+1Password and recreate only the services whose secret values changed.
+
+With a service name, only that service is created, recreated or started
+(project-wide setup like network and volumes still runs idempotently).
+
+'zdev update' is the same command.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runStart,
 }
@@ -33,6 +50,7 @@ func init() {
 	startCmd.Flags().BoolVarP(&startQuiet, "quiet", "q", false, "Skip project info display after start")
 	startCmd.Flags().BoolVar(&startBuild, "build", false, "Force rebuilding images for services with a dockerfile: config")
 	startCmd.Flags().BoolVar(&startNoBuild, "no-build", false, "Never build images; fail if a dockerfile: image is missing")
+	startCmd.Flags().BoolVar(&startRefreshSecrets, "refresh-secrets", false, "Re-resolve 1Password secrets and recreate services whose values changed")
 	startCmd.MarkFlagsMutuallyExclusive("build", "no-build")
 	rootCmd.AddCommand(startCmd)
 }
@@ -45,6 +63,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 
 	return withProject(5*time.Minute, func(ctx context.Context, proj *project.Project) error {
 		proj.BuildMode = project.BuildModeFromFlags(startBuild, startNoBuild)
+		proj.RefreshSecrets = startRefreshSecrets
 		return runStartImpl(ctx, proj, args)
 	})
 }

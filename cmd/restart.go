@@ -14,9 +14,10 @@ var restartCmd = &cobra.Command{
 	Short: "Restart the project or a single service",
 	Long: `Stop and start project services.
 
-Without arguments, restarts every service in the project.
+Without arguments, stops every service and starts the project again, which
+applies config changes like 'zdev start' does.
 With a service name, restarts only that container in-place. Use this for
-quick bounces; to pick up config changes use 'zdev update'.`,
+quick bounces; to pick up config changes use 'zdev start'.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runRestart,
 }

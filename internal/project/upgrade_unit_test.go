@@ -89,27 +89,55 @@ func TestWarnOutdatedServices(t *testing.T) {
 	p.Config.Services["app"] = svc
 
 	out := captureStdout(t, func() { p.warnOutdatedServices(ctx, nil) })
-	if !strings.Contains(out, "Service app runs with an outdated config") || !strings.Contains(out, "zdev update") {
-		t.Errorf("drifted container: output %q, want an update hint", out)
+	if !strings.Contains(out, "Service app runs with an outdated config") || !strings.Contains(out, "zdev start") {
+		t.Errorf("drifted container: output %q, want a hint at zdev start", out)
 	}
 	if out := captureStdout(t, func() { p.warnOutdatedServices(ctx, map[string]bool{"other": true}) }); out != "" {
 		t.Errorf("filtered-out service warned: %q", out)
 	}
 }
 
-// zdev start keeps existing containers, so it must say when one is outdated.
-func TestStart_HintsAtOutdatedRunningContainer(t *testing.T) {
-	p, _ := seedRunningService(t, nil)
+// zdev start converges: a running container whose config changed is
+// recreated, one that still matches is left alone, and a single-service
+// start leaves the other services' drift for their own start.
+func TestStart_RecreatesDriftedRunningContainer(t *testing.T) {
+	p, mock := seedRunningService(t, nil)
+	ctx := context.Background()
+
+	if err := p.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if n := mock.CallCount("RemoveContainer"); n != 0 {
+		t.Fatalf("an unchanged running container was removed (%d removals)", n)
+	}
+
 	svc := p.Config.Services["app"]
 	svc.Environment = map[string]string{"NEW": "1"}
 	p.Config.Services["app"] = svc
 
-	var startErr error
-	out := captureStdout(t, func() { startErr = p.Start(context.Background()) })
-	if startErr != nil {
-		t.Fatalf("Start: %v", startErr)
+	if err := p.StartService(ctx, "other"); err == nil {
+		t.Fatal("StartService accepted an unknown service")
 	}
-	if !strings.Contains(out, "Service app is already running") || !strings.Contains(out, "outdated config") {
-		t.Errorf("output %q, want the running service kept and an update hint", out)
+	if n := mock.CallCount("RemoveContainer"); n != 0 {
+		t.Fatalf("a failed single-service start touched another container (%d removals)", n)
+	}
+
+	changed, err := p.Update(ctx)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	name := p.ContainerName("app")
+	if !changed || mock.CallCount("RemoveContainer") != 1 {
+		t.Fatalf("changed = %v, removals = %d, want the drifted container recreated", changed, mock.CallCount("RemoveContainer"))
+	}
+	if mock.Containers[name].Env["NEW"] != "1" || !mock.ContainersRunning[name] {
+		t.Errorf("the recreated container does not run the new config: %+v", mock.Containers[name].Env)
+	}
+
+	if err := p.Start(ctx); err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	if n := mock.CallCount("RemoveContainer"); n != 1 {
+		t.Errorf("a converged project was recreated again (%d removals)", n)
 	}
 }

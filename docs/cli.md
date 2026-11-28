@@ -5,20 +5,22 @@ Every command supports `--help`. Project commands (`zdev run`) are documented in
 ## Lifecycle
 
 ```bash
-zdev start              # Start every service in the project
-zdev start <service>    # Start a single service (project setup runs idempotently)
+zdev start              # Start the project, or apply config changes to a running one
+zdev start <service>    # The same for a single service (project setup runs idempotently)
+zdev start --refresh-secrets  # Also check 1Password and recreate services whose secrets changed
 zdev start --build      # Force rebuilding dockerfile: images
 zdev start --no-build   # Never build; fail if a dockerfile: image is missing
 zdev stop               # Stop containers (keeps them for quick restart)
 zdev stop <service>     # Stop a single service container
-zdev restart            # Stop + start every service
-zdev restart <service>  # Bounce a single service container in-place
-zdev update             # Apply config changes and remove services deleted from config
-zdev update --refresh-secrets  # Also check 1Password and recreate services whose secrets changed
+zdev restart            # Stop + start every service (applies config changes too)
+zdev restart <service>  # Bounce a single service container in-place, as it is
+zdev update             # Another name for zdev start
 zdev down        # Remove containers and network
 zdev down -v     # Remove everything including volumes
 zdev rename <n>  # Rename project, migrate volumes, restart
 ```
+
+`zdev start` makes the project match its config, whatever state it is in: it creates what is missing, recreates the services whose config changed (image, environment, volumes, command, routing, ports, or the Dockerfile of a `dockerfile:` image), starts what is stopped and removes the containers of services no longer in the config. Running services whose config is unchanged are left alone, so running it again is cheap. A recreated container starts from its image again: anything written outside its volumes is gone.
 
 ## Development
 

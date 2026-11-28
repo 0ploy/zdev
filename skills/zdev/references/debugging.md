@@ -6,7 +6,7 @@ Start with `zdev status` (services, stale file mounts, shadowed justfiles, share
 
 **Container exits immediately with `Exited (2)` and `sh: 0: Illegal option --`:** `command:` runs through `sh -c`; bare `--flags` meant for the image's entrypoint break it. Call the binary explicitly (`exec mariadbd --flag`) or mount a config file.
 
-**Config changes aren't taking effect:** `zdev restart` (with or without a service name) just stops+starts the existing container, so edits to `environment:`, `image:`, `command:`, routing, or volume mounts don't apply. Use `zdev update` - it diffs the config against the running containers, recreates only the services that actually changed, and removes services deleted or renamed in the config. Code changes are live via bind mount / Mutagen - no restart or update needed.
+**Config changes aren't taking effect:** `zdev restart <service>` just stops+starts the existing container, so edits to `environment:`, `image:`, `command:`, routing, or volume mounts don't apply. Use `zdev start` (`zdev update` is the same command) - it diffs the config against the containers, recreates only the services that actually changed, and removes services deleted or renamed in the config. Code changes are live via bind mount / Mutagen - no restart or update needed.
 
 **Secrets changed in 1Password but the container has old values:** `zdev update --refresh-secrets` (restart and plain update don't contact 1Password). More in `secrets.md`.
 

@@ -32,8 +32,9 @@ const (
 
 	// syncedLabel marks a service container created to start after its sync.
 	// A synced service's container without it was created by a zdev whose
-	// start waited inside the container for a signal nobody sends anymore, so
-	// a stopped one is recreated instead of started (startServiceWithMutagen).
+	// start waited inside the container for a signal nobody sends anymore.
+	// `zdev start` recreates such a container anyway (its config hash
+	// differs); `zdev restart <service>`, which reuses the container, refuses.
 	syncedLabel      = "zdev.sync"
 	syncedLabelValue = "holder"
 

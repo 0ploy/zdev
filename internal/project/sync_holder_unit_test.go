@@ -147,53 +147,6 @@ func TestBuildContainerConfig_SyncedServiceStartsUnwrapped(t *testing.T) {
 	}
 }
 
-// TestStartService_RecreatesContainerFromBeforeTheSyncContainer: such a
-// container's command waits for a flag in /tmp that nothing raises anymore,
-// so starting it would hang it for good.
-func TestStartService_RecreatesContainerFromBeforeTheSyncContainer(t *testing.T) {
-	ctx := context.Background()
-	for _, legacy := range []bool{true, false} {
-		mock := runtime.NewMockRuntime()
-		p := newSyncTestProject(t, mock, []string{"src"}, []string{"./src:/app"})
-		mounts := NewMutagenMounts(p.GetMutagenSyncMounts())
-		name := p.ContainerName("app")
-		mock.ContainersExist[name] = true
-		mock.ContainerLabels[name] = map[string]string{"zdev.project": "shop"}
-		if !legacy {
-			mock.ContainerLabels[name][syncedLabel] = syncedLabelValue
-		}
-
-		if err := p.startServiceWithMutagen(ctx, "app", p.Config.Services["app"], true, mounts); err != nil {
-			t.Fatal(err)
-		}
-		if recreated := mock.CallCount("RemoveContainer") == 1 && mock.CallCount("CreateContainer") == 1; recreated != legacy {
-			t.Errorf("legacy=%v: recreated = %v", legacy, recreated)
-		}
-		if !mock.ContainersRunning[name] {
-			t.Errorf("legacy=%v: the service was not started", legacy)
-		}
-	}
-}
-
-// A running container from before is past its gate: start leaves it alone
-// (`zdev update` replaces it, on the config hash).
-func TestStartService_KeepsRunningContainerFromBeforeTheSyncContainer(t *testing.T) {
-	mock := runtime.NewMockRuntime()
-	p := newSyncTestProject(t, mock, []string{"src"}, []string{"./src:/app"})
-	mounts := NewMutagenMounts(p.GetMutagenSyncMounts())
-	name := p.ContainerName("app")
-	mock.ContainersExist[name] = true
-	mock.ContainersRunning[name] = true
-	mock.ContainerLabels[name] = map[string]string{"zdev.project": "shop"}
-
-	if err := p.startServiceWithMutagen(context.Background(), "app", p.Config.Services["app"], true, mounts); err != nil {
-		t.Fatal(err)
-	}
-	if mock.CallCount("RemoveContainer") != 0 {
-		t.Error("start removed a running container")
-	}
-}
-
 func TestBlockedError(t *testing.T) {
 	if err := blockedError(map[string]error{}); err != nil {
 		t.Errorf("nothing blocked, got %v", err)

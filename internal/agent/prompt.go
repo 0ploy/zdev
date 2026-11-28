@@ -128,7 +128,7 @@ func SystemPrompt(d PromptData) string {
 	w("# zdev\n\n")
 	w("`zdev` commands you run here are forwarded to the host and checked there: `exec`, `logs`, `status`, `info`, `start`, `stop`, `restart`, `update` and `run` are allowed for this project. ")
 	w("A refusal says why and what to do: relay it to the developer instead of retrying variations. `zdev run` jobs without a service run here, in this container.\n\n")
-	w("You may edit `.zdev/` and apply it with `zdev update` (`zdev restart` keeps the old containers). ")
+	w("You may edit `.zdev/` and apply it with `zdev update` (the same as `zdev start`; `zdev restart <service>` keeps the old container). ")
 	w("Applying is refused when the config reaches outside the project beyond what the developer applied before: bind mounts outside the project or of `.git`, other 1Password Environments, router labels, host ports, hostnames of other projects or outside the zdev domain. ")
 	w("Then the developer reviews `.zdev/` and runs `zdev update` on their machine. ")
 	w("When `%s` changes (your `zdev update` or the developer's), zdev replaces this container with its new version when your turn ends and resumes this conversation; until then use `zdev exec %s` for anything that needs the new one. If you need the new version in here, finish your turn: the conversation continues by itself.\n", d.Service, d.Service)

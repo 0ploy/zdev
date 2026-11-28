@@ -167,5 +167,5 @@ services:
 
 - **`command:` runs through `sh -c`**, not as a Docker CMD array. Bare `--flag` arguments meant for the image's entrypoint fail with `sh: 0: Illegal option --` (container `Exited (2)`). Call the binary explicitly (`exec mariadbd --group_concat_max_len=320000`) or mount a config file.
 - **Bind the dev server to `0.0.0.0`**, otherwise Traefik can't reach it: `HOST=0.0.0.0` (Node), `--host 0.0.0.0` (Vite), `--allow-all-ip` (Symfony CLI), `0.0.0.0:8000` (Django).
-- **Config changes need `zdev update`**, not `zdev restart` (restart keeps the old container).
+- **Config changes are applied by `zdev start`** (= `zdev update`), also in a running project; `zdev restart <service>` keeps the old container.
 - Stack-specific runtime landmines (corepack, pnpm build scripts, PHP extensions, `memory_limit`, Symfony trusted proxies, asset builds): `stack-gotchas.md`.

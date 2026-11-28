@@ -35,8 +35,9 @@ Check it's installed with `zdev version`; otherwise
   lack the runtime, and the container is where dependencies and the database live.
 - **Project tasks are `zdev run` commands - list them before guessing** (see below). They encode how
   this project does tests, migrations, consoles; reinventing them gets details wrong.
-- **Config edits need `zdev update`, not `zdev restart`.** Restart keeps the old container; update
-  recreates exactly the services whose config changed.
+- **Config edits are applied by `zdev start`** (`zdev update` is the same command): it recreates
+  exactly the services whose config changed, also in a running project. `zdev restart <service>`
+  keeps the old container.
 - **Inside containers, other services are reached by service name** (`db:5432`, `mail:1025`), never
   `localhost`. Other projects are reached by their real URL (`https://api.0ploy.dev`, through the
   router; containers trust the zdev CA out of the box, see `references/configuration.md`, Routing).
@@ -46,9 +47,10 @@ Check it's installed with `zdev version`; otherwise
 ## CLI
 
 ```bash
-zdev start [service] [-q]       # start project (or one service); -q skips the info display
+zdev start [service] [-q]       # start, or apply config changes to a running project; -q skips the info display
+zdev start [--build] [--refresh-secrets]    # also rebuild the image; re-read 1Password
+zdev update                     # the same command as zdev start
 zdev stop [service] / restart [service]
-zdev update [--build] [--refresh-secrets]   # apply config changes; rebuild image; re-read 1Password
 zdev down [-v]                  # remove containers + network (-v: also volumes = data loss)
 zdev exec <service> <cmd>       # e.g. zdev exec app pnpm test; zdev exec app bash
 zdev logs [service] [-f] [--tail N]
@@ -86,7 +88,7 @@ zdev run --show <cmd> [job]     # what would run (dependencies, service, script)
 
 | Symptom | Fix |
 |---|---|
-| Config change has no effect | `zdev update` (not restart) |
+| Config change has no effect | `zdev start` (not `restart <service>`) |
 | URL redirects to the docs page | container down, `routing.port` wrong, or dev server not bound to `0.0.0.0` |
 | `DB connection refused` | use the service name (`db`), not `localhost` |
 | Container `Exited (2)`, `sh: 0: Illegal option --` | `command:` runs via `sh -c`; call the binary explicitly |

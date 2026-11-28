@@ -471,14 +471,7 @@ func TestStart_SkipsVolumeCreationIfExists(t *testing.T) {
 }
 
 func TestStart_SkipsAlreadyRunningContainer(t *testing.T) {
-	cleanup := setupTestEnv(t)
-	defer cleanup()
-
-	mock := runtime.NewMockRuntime()
-	mock.ContainersExist["app.testproject.zdev"] = true
-	mock.ContainersRunning["app.testproject.zdev"] = true
-
-	p := newTestProject(mock)
+	p, mock := seedRunningService(t, nil)
 
 	ctx := context.Background()
 	if err := p.Start(ctx); err != nil {
@@ -496,14 +489,8 @@ func TestStart_SkipsAlreadyRunningContainer(t *testing.T) {
 }
 
 func TestStart_StartsStoppedContainer(t *testing.T) {
-	cleanup := setupTestEnv(t)
-	defer cleanup()
-
-	mock := runtime.NewMockRuntime()
-	mock.ContainersExist["app.testproject.zdev"] = true
+	p, mock := seedRunningService(t, nil)
 	mock.ContainersRunning["app.testproject.zdev"] = false
-
-	p := newTestProject(mock)
 
 	ctx := context.Background()
 	if err := p.Start(ctx); err != nil {
