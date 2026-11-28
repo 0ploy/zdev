@@ -406,19 +406,38 @@ func withoutTargets(mounts []string, vols []runtime.VolumeMount) []string {
 	for _, v := range vols {
 		taken[v.Target] = true
 	}
+	return withoutTaken(mounts, taken)
+}
+
+// withoutMountTargets drops the --mount specs whose destination one of the
+// specs in first already mounts.
+func withoutMountTargets(mounts, first []string) []string {
+	taken := map[string]bool{}
+	for _, m := range first {
+		taken[mountTarget(m)] = true
+	}
+	return withoutTaken(mounts, taken)
+}
+
+func withoutTaken(mounts []string, taken map[string]bool) []string {
 	var out []string
 	for _, m := range mounts {
-		dst := ""
-		for _, part := range strings.Split(m, ",") {
-			if v, ok := strings.CutPrefix(part, "dst="); ok {
-				dst = v
-			}
-		}
-		if !taken[dst] {
+		if !taken[mountTarget(m)] {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// mountTarget is the destination of a --mount spec.
+func mountTarget(spec string) string {
+	dst := ""
+	for _, part := range strings.Split(spec, ",") {
+		if v, ok := strings.CutPrefix(part, "dst="); ok {
+			dst = v
+		}
+	}
+	return dst
 }
 
 // serviceSnapshot identifies what a service container was created from: its

@@ -229,7 +229,11 @@ func runSandbox(ctx context.Context, gcfg *config.GlobalConfig, s sandboxSpec) (
 		"type=volume,src="+sandboxToolsVol+",dst="+agent.SandboxToolsMount+",readonly",
 		"type=volume,src="+homeVol+",dst="+hostHome,
 	)
-	cfg.Mounts = append(cfg.Mounts, setup.Mounts...)
+	// The session's own mounts win: a bootstrap session started in a
+	// directory the agent shares read-only (~/.pi/agent/extensions,
+	// ~/.claude/skills) mounts it at the same path, and Docker refuses a
+	// second mount there.
+	cfg.Mounts = append(cfg.Mounts, withoutTargets(withoutMountTargets(setup.Mounts, cfg.Mounts), cfg.Volumes)...)
 	cfg.Mounts = append(cfg.Mounts, s.GitMounts...)
 
 	what := "image of service " + s.Service
