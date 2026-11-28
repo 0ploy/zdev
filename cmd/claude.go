@@ -44,9 +44,8 @@ Log in once with /login inside Claude; every sandbox shares that login. Setup,
 tokens and updates: zdev agent (zdev agent --help).
 
 zdev checks for a new Claude Code release once a day (agent.claude.channel in
-~/.zdev/global-config.yaml). A session never waits for it: it starts with the
-newest build already here, and the new one downloads in the background for the
-next session.`,
+~/.zdev/global-config.yaml). A session starts with the newest build already
+here and says when a newer one is out: zdev agent update gets it.`,
 	DisableFlagParsing: true,
 	RunE:               func(_ *cobra.Command, args []string) error { return runAgent(claudeAgent, args) },
 }
@@ -63,10 +62,10 @@ argument:
   zdev pi node --continue    in the node service's image, continue the last session
 
 Log in once with /login inside pi; every sandbox shares that login. zdev
-builds pi itself from its newest release (checked once a day), for glibc and
-musl images alike, in the background: a session never waits for it. The
-first build comes with zdev agent setup pi (which waits for it); a session
-that finds none starts it in the background and asks you to come back.`,
+builds pi itself from its release, for glibc and musl images alike. The first
+build (a few minutes) comes with zdev agent setup pi, or with the first
+session if nothing is built yet. A newer release (checked once a day) is
+announced: zdev agent update pi builds it.`,
 	DisableFlagParsing: true,
 	RunE:               func(_ *cobra.Command, args []string) error { return runAgent(piAgent, args) },
 }

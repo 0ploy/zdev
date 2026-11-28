@@ -9,10 +9,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/0ploy/zdev/internal/agent"
@@ -31,10 +29,9 @@ type codingAgent interface {
 	// sessionMount is where the session's generated files are mounted.
 	sessionMount() string
 	// install returns the version and volume of the build the image runs,
-	// for a session: it never waits for a download or build. A newer
-	// release is fetched in the background for the next session; with no
-	// build for the image at all, the fetch starts in the background and
-	// install returns an error that says so (zdev agent setup waits).
+	// for a session: the newest one here. A newer release is only
+	// announced (zdev agent update gets it); with no build for the image at
+	// all, install gets the release and waits for it.
 	install(ctx context.Context, d agent.Docker, agentDir string, gcfg *config.GlobalConfig, image string, info *agent.ImageInfo, arch string, plain bool) (version, vol string, err error)
 	// ensure gets the newest release's build for libc ("" when it can't be
 	// told; an agent that needs it then gets nothing) and arch, waiting for
@@ -160,7 +157,7 @@ func (claudeKind) install(ctx context.Context, d agent.Docker, agentDir string, 
 // waiting for a download already running.
 func (claudeKind) ensure(ctx context.Context, d agent.Docker, agentDir string, gcfg *config.GlobalConfig, libc, arch string, plain bool) error {
 	if libc == "" {
-		fmt.Println("Claude Code downloads for the sandbox image's C library, which can't be told before the image is built; the first session starts that download.")
+		fmt.Println("Claude Code downloads for the sandbox image's C library, which can't be told before the image is built; the first session downloads it.")
 		return nil
 	}
 	channel := gcfg.Agent.Claude.Channel
@@ -251,9 +248,9 @@ func (piKind) mount() string   { return agent.PiMount }
 
 func (piKind) sessionMount() string { return agent.PiSessionMount }
 
-// install picks the pi build like chooseClaude picks Claude's: the newest
-// release is checked at most daily and built in the background; a session
-// runs what is here.
+// install picks the pi build like chooseClaude picks Claude's: a session
+// runs the newest build here, a newer release (checked at most daily) is
+// only announced, and with no build at all the session builds one first.
 func (piKind) install(ctx context.Context, d agent.Docker, agentDir string, _ *config.GlobalConfig, image string, info *agent.ImageInfo, arch string, plain bool) (string, string, error) {
 	have, haveVol := agent.InstalledPi(ctx, d, info.Libc, arch)
 	rel, err := agent.ResolvePi(ctx, agentDir, agent.PiCheckEvery)
@@ -261,15 +258,13 @@ func (piKind) install(ctx context.Context, d agent.Docker, agentDir string, _ *c
 	case err != nil && haveVol == "":
 		return "", "", err
 	case haveVol == "":
-		if failed := lastPiBuildFailed(agentDir); failed != "" && !agent.PiBuilding(agentDir) {
-			return "", "", fmt.Errorf("pi isn't built for this machine yet, and the last build failed (%s; output in %s).\nRun `zdev agent setup pi` to build it and wait for it", failed, piBuildLog(agentDir))
+		ui.StatusStep(fmt.Sprintf("Building pi %s for this machine (glibc and musl; a few minutes, once)", rel.Version), plain)
+		if err := buildPiLogged(ctx, d, agentDir, rel, arch, func() { fmt.Println("Waiting for the pi build that's already running...") }); err != nil {
+			return "", "", err
 		}
-		startPiBuild(agentDir)
-		return "", "", fmt.Errorf("pi %s isn't built for this machine yet: it's building in the background now (a few minutes; output in %s).\nStart the session again when it's done, or run `zdev agent setup pi` to wait for it", rel.Version, piBuildLog(agentDir))
+		have, haveVol = rel.Version, agent.PiVolumeName(rel.Version, info.Libc, arch)
 	case err == nil && agent.CompareVersions(rel.Version, have) > 0:
-		if startPiBuild(agentDir) {
-			fmt.Println(ui.Color(fmt.Sprintf("pi %s is building in the background; this session runs %s, the next one the new version.", rel.Version, have), "yellow", plain))
-		}
+		fmt.Println(ui.Color(fmt.Sprintf("pi %s is out; this session runs %s. `zdev agent update pi` builds the new version.", rel.Version, have), "yellow", plain))
 	}
 	if err := agent.CheckPi(ctx, d, agentDir, image, info, have, haveVol); err != nil {
 		return "", "", err
@@ -351,55 +346,6 @@ func buildPiLogged(ctx context.Context, d agent.Docker, agentDir string, rel *ag
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
-
-// piBackgroundEnv marks the detached `zdev agent update pi` a session starts.
-const piBackgroundEnv = "ZDEV_PI_BACKGROUND_BUILD"
-
-// recordPiBuildFailure writes a failure that happened before a build could
-// start (the release lookup) to the build log, so the next session reports
-// it instead of announcing another background build.
-func recordPiBuildFailure(agentDir string, err error) {
-	if os.MkdirAll(filepath.Join(agentDir, "pi"), 0o700) != nil {
-		return
-	}
-	_ = os.WriteFile(piBuildLog(agentDir), []byte(fmt.Sprintf("pi build, %s\n\n%s%v\n", time.Now().Format(time.RFC3339), piBuildFailed, err)), 0o600)
-}
-
-// lastPiBuildFailed is why the last build failed, "" when it didn't.
-func lastPiBuildFailed(agentDir string) string {
-	b, err := os.ReadFile(piBuildLog(agentDir))
-	if err != nil {
-		return ""
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if last := lines[len(lines)-1]; strings.HasPrefix(last, piBuildFailed) {
-		return strings.TrimPrefix(last, piBuildFailed)
-	}
-	return ""
-}
-
-// startPiBuild starts `zdev agent update pi` detached from this session, so
-// the build finishes even after zdev exits. False when one runs already.
-func startPiBuild(agentDir string) bool {
-	if agent.PiBuilding(agentDir) {
-		return false
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	c := exec.Command(self, "agent", "update", "pi")
-	c.Env = append(os.Environ(), piBackgroundEnv+"=1")
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if devnull, err := os.Open(os.DevNull); err == nil {
-		c.Stdin = devnull
-	}
-	if err := c.Start(); err != nil {
-		return false
-	}
-	_ = c.Process.Release()
-	return true
-}
 
 func (piKind) prepare(ctx context.Context, d agent.Docker, p agentPrep) (*agentSetup, error) {
 	hostPi := filepath.Join(p.HostHome, ".pi", "agent")

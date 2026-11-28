@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,21 +91,5 @@ func TestPiResume(t *testing.T) {
 	}
 	if got := piAgent.argv([]string{"-p", "hi"}, "zdev-id"); strings.Contains(strings.Join(got, " "), "zdev-id") {
 		t.Errorf("argv passes zdev's session id to pi: %q", got)
-	}
-}
-
-func TestLastPiBuildFailed(t *testing.T) {
-	dir := t.TempDir()
-	if got := lastPiBuildFailed(dir); got != "" {
-		t.Errorf("no log: %q", got)
-	}
-	_ = os.MkdirAll(filepath.Join(dir, "pi"), 0o700)
-	_ = os.WriteFile(piBuildLog(dir), []byte("pi 1.7.0\nnpm ...\n\n"+piBuildFailed+"building pi 1.7.0: exit status 1\n"), 0o600)
-	if got := lastPiBuildFailed(dir); got != "building pi 1.7.0: exit status 1" {
-		t.Errorf("failed build: %q", got)
-	}
-	_ = os.WriteFile(piBuildLog(dir), []byte("pi 1.7.0\nok\n"), 0o600)
-	if got := lastPiBuildFailed(dir); got != "" {
-		t.Errorf("good build: %q", got)
 	}
 }

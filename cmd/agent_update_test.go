@@ -52,29 +52,36 @@ func writeClaudeRelease(t *testing.T, agentDir, version string) {
 	}
 }
 
-func TestChooseClaudeNeverWaits(t *testing.T) {
+// A session runs the newest build here and never starts a download for a
+// newer release; with no build it gets the release itself and waits for it.
+func TestChooseClaude(t *testing.T) {
 	ctx := context.Background()
 	agentDir := t.TempDir()
 	writeClaudeRelease(t, agentDir, "2.1.400")
+	fill := "src=zdev-claude-2.1.400-musl-arm64,dst=/v"
 
-	// Nothing here: the download starts detached, the session is refused.
+	// Nothing here: the session downloads the release, in the foreground.
 	d, log := fakeDocker(t)
-	_, _, err := chooseClaude(ctx, d, agentDir, "stable", "musl", "arm64", true)
-	if err == nil || !strings.Contains(err.Error(), "downloading in the background") || !strings.Contains(err.Error(), "zdev agent setup claude") {
-		t.Fatalf("no build: err = %v", err)
+	v, vol, err := chooseClaude(ctx, d, agentDir, "stable", "musl", "arm64", true)
+	if err != nil || v != "2.1.400" || vol != agent.ClaudeVolumeName("2.1.400", "musl", "arm64") {
+		t.Fatalf("no build: %s %s %v", v, vol, err)
 	}
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "run -d --name zdev-fill-zdev-claude-2.1.400-musl-arm64") {
-		t.Errorf("no detached download started:\n%s", b)
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), fill) || !strings.Contains(string(b), "URL=") {
+		t.Errorf("no download ran:\n%s", b)
+	}
+	if strings.Contains(string(b), "run -d") {
+		t.Errorf("a detached container was started:\n%s", b)
 	}
 
-	// An older build here: the session runs it, the new one downloads detached.
+	// An older build here: the session runs it and downloads nothing.
 	old := agent.ClaudeVolumeName("2.1.300", "musl", "arm64")
 	d, log = fakeDocker(t, old)
-	v, vol, err := chooseClaude(ctx, d, agentDir, "stable", "musl", "arm64", true)
+	v, vol, err = chooseClaude(ctx, d, agentDir, "stable", "musl", "arm64", true)
 	if err != nil || v != "2.1.300" || vol != old {
 		t.Fatalf("older build: %s %s %v", v, vol, err)
 	}
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "run -d --name zdev-fill-zdev-claude-2.1.400-musl-arm64") {
-		t.Errorf("new release not downloading:\n%s", b)
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "URL=") {
+		t.Errorf("a session with a build started a download:\n%s", b)
 	}
 }

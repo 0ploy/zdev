@@ -191,9 +191,8 @@ func setupStatusLine(in *bufio.Reader, plain bool, gcfg *config.GlobalConfig, ho
 	return nil
 }
 
-// setupAgentBuilds gets the agents' newest builds for libc, waiting for
-// them: sessions never wait (they start a missing download in the
-// background and are refused until it is there).
+// setupAgentBuilds gets the agents' newest builds for libc, so the first
+// session doesn't start with a download or build.
 func setupAgentBuilds(ctx context.Context, plain bool, gcfg *config.GlobalConfig, agents []codingAgent, libc string) {
 	d := agent.NewDocker()
 	arch, err := d.ServerArch(ctx)

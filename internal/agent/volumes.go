@@ -73,17 +73,15 @@ func claudeFill(rel *ClaudeRelease, libc, arch string) (vol string, args []strin
 }
 
 // EnsureClaude makes sure the volume for this release, libc and architecture
-// is filled and returns its name. progress is called before a download.
+// is filled and returns its name. progress is called before a download. Two
+// sessions starting at the same moment both download; that is harmless (see
+// the top of this file) and not worth a lock.
 func EnsureClaude(ctx context.Context, d Docker, rel *ClaudeRelease, libc, arch string, progress func(string)) (string, error) {
 	vol, args, err := claudeFill(rel, libc, arch)
 	if err != nil {
 		return "", err
 	}
 	if complete(ctx, d, vol) {
-		return vol, nil
-	}
-	// A background download (StartClaudeDownload) of it: wait for that one.
-	if _, err := d.Output(ctx, "wait", "zdev-fill-"+vol); err == nil && complete(ctx, d, vol) {
 		return vol, nil
 	}
 	if progress != nil {
@@ -96,31 +94,6 @@ func EnsureClaude(ctx context.Context, d Docker, rel *ClaudeRelease, libc, arch 
 		return "", fmt.Errorf("getting Claude Code %s (%s) failed: %w", rel.Version, ClaudePlatform(arch, libc), err)
 	}
 	return vol, nil
-}
-
-// StartClaudeDownload fills the release's volume in a detached container, so
-// a session doesn't wait for it and the download finishes even after zdev
-// exits; the next session finds the volume complete. Reports whether a
-// download started (false: already there, or already being downloaded).
-func StartClaudeDownload(ctx context.Context, d Docker, rel *ClaudeRelease, libc, arch string) (bool, error) {
-	vol, args, err := claudeFill(rel, libc, arch)
-	if err != nil {
-		return false, err
-	}
-	if complete(ctx, d, vol) {
-		return false, nil
-	}
-	if err := d.CreateVolume(ctx, vol, map[string]string{volumeLabel: "claude", "zdev.agent.claude": rel.Version}); err != nil {
-		return false, err
-	}
-	// One fill per volume: a second `docker run --name` fails while one runs.
-	if _, err := d.Output(ctx, append([]string{"run", "-d", "--name", "zdev-fill-" + vol, "--label", volumeLabel + "=fill"}, args...)...); err != nil {
-		if strings.Contains(err.Error(), "already in use") {
-			return false, nil
-		}
-		return false, fmt.Errorf("starting the download of Claude Code %s: %w", rel.Version, err)
-	}
-	return true, nil
 }
 
 // InstalledClaude returns the newest complete Claude build for libc and
@@ -183,9 +156,6 @@ func installedPlatforms(ctx context.Context, d Docker, kind, prefix string) []st
 	sort.Strings(pairs)
 	return pairs
 }
-
-// VolumeComplete reports whether a build volume's fill finished.
-func VolumeComplete(ctx context.Context, d Docker, vol string) bool { return complete(ctx, d, vol) }
 
 // complete reports whether a fill finished (its .ok marker exists).
 func complete(ctx context.Context, d Docker, vol string) bool {
