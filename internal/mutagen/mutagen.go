@@ -78,8 +78,10 @@ func (cfg SessionConfig) syncMode() string {
 
 // Hash returns a deterministic sha256 over the parts of SessionConfig that,
 // if changed, require terminating and recreating the session for the change
-// to take effect. Name, Alpha, Beta are intentionally excluded - those are
-// session identity, not config drift.
+// to take effect. Name and Alpha are intentionally excluded - those are
+// session identity, not config drift. Beta is included: a session keeps the
+// endpoint it was created with, so one still pointing at a service's own
+// container (zdev before the sync container) has to be recreated.
 func (cfg SessionConfig) Hash() string {
 	ignores := append([]string(nil), cfg.Ignores...)
 	sort.Strings(ignores)
@@ -96,7 +98,9 @@ func (cfg SessionConfig) Hash() string {
 		DefaultGroupBeta         string
 		DefaultFileModeBeta      string
 		DefaultDirectoryModeBeta string
+		Beta                     string
 	}{
+		Beta:                     cfg.Beta,
 		Ignores:                  ignores,
 		SyncMode:                 syncMode,
 		DefaultOwnerBeta:         cfg.DefaultOwnerBeta,

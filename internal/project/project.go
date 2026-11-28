@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/0ploy/zdev/internal/config"
-	"github.com/0ploy/zdev/internal/mutagen"
 	"github.com/0ploy/zdev/internal/runtime"
 	"github.com/0ploy/zdev/internal/secrets"
 	"github.com/0ploy/zdev/internal/services"
@@ -45,31 +44,20 @@ type Project struct {
 	// (ApplyAgentGitGuards).
 	skipGitGuards bool
 
-	// startedContainers records containers this Project started, so the
-	// sync gate only waits for wrappers that can still be on their way to
-	// the gate (see awaitSyncGate). Lazily initialized by startContainer.
-	startedContainers map[string]bool
-
 	// builtImages records image tags this Project built, so a build done
 	// before a container removal isn't repeated by the start path that
 	// follows (see ensureBuiltImage).
 	builtImages map[string]bool
-
-	// imageGates records, per synced service without a command:, how its
-	// image's entrypoint is wrapped in the sync-ready gate (resolveImageGate).
-	// buildContainerConfig reads it, so it stays free of Docker calls.
-	imageGates map[string]imageGate
 }
 
-// startContainer starts a container and remembers that this run started it.
-func (p *Project) startContainer(ctx context.Context, containerName string) error {
-	if err := p.Runtime.StartContainer(ctx, containerName); err != nil {
+// startContainer starts a service's container. Its synced directories are
+// complete by now (syncMounts runs first on every path), which the flag older
+// template entrypoints wait on says.
+func (p *Project) startContainer(ctx context.Context, service string) error {
+	if err := p.Runtime.StartContainer(ctx, p.ContainerName(service)); err != nil {
 		return err
 	}
-	if p.startedContainers == nil {
-		p.startedContainers = map[string]bool{}
-	}
-	p.startedContainers[containerName] = true
+	p.touchLegacySyncFlag(ctx, service)
 	return nil
 }
 
@@ -470,9 +458,26 @@ func (p *Project) start(ctx context.Context, filter map[string]bool) error {
 		return err
 	}
 
+	// Sync first, so every service finds its directories filled. Only the
+	// mounts of the services being started, so a single-service start
+	// doesn't touch sessions tied to other services.
+	syncedMounts := mutagenMounts
+	if len(filter) > 0 {
+		syncedMounts = nil
+		for _, mount := range mutagenMounts {
+			if filter[mount.ServiceName] {
+				syncedMounts = append(syncedMounts, mount)
+			}
+		}
+	}
+	blocked := p.syncMounts(ctx, m, syncedMounts)
+
 	// Start services (filtered)
 	for serviceName, serviceCfg := range p.Config.Services {
 		if len(filter) > 0 && !filter[serviceName] {
+			continue
+		}
+		if blocked[serviceName] != nil {
 			continue
 		}
 		if err := p.startServiceWithMutagen(ctx, serviceName, serviceCfg, mutagenEnabled, mutagenMountMap); err != nil {
@@ -480,21 +485,10 @@ func (p *Project) start(ctx context.Context, filter map[string]bool) error {
 		}
 	}
 
-	// Only finalize Mutagen sessions for the services that actually started,
-	// so single-service starts don't touch sessions tied to other services.
-	finalizedMounts := mutagenMounts
-	if len(filter) > 0 {
-		finalizedMounts = finalizedMounts[:0]
-		for _, mount := range mutagenMounts {
-			if filter[mount.ServiceName] {
-				finalizedMounts = append(finalizedMounts, mount)
-			}
-		}
-	}
-	// A sync failure must not skip registration: the containers exist either
-	// way, and an unregistered project loses its routing and link wiring on
-	// top of the sync problem. Report both.
-	syncErr := p.finalizeMutagen(ctx, m, finalizedMounts)
+	// A sync failure must not skip registration: the other containers exist
+	// either way, and an unregistered project loses its routing and link
+	// wiring on top of the sync problem. Report both.
+	syncErr := blockedError(blocked)
 
 	err = errors.Join(syncErr, p.registerAndConnect(ctx))
 	p.warnOutdatedServices(ctx, filter)
@@ -554,10 +548,28 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 		return err
 	}
 
-	if exists && rebuilt {
+	// A build earlier in this run (for the sync container) counts too.
+	rebuilt = rebuilt || (svc.Dockerfile != "" && p.builtImages[p.buildImageTag(name, svc)])
+	synced := mutagenEnabled && mutagenMounts.Has(name)
+
+	running := false
+	if exists {
+		if running, err = p.Runtime.IsContainerRunning(ctx, containerName); err != nil {
+			return err
+		}
+	}
+
+	if exists && (rebuilt || (synced && !running && p.legacyGated(ctx, name))) {
 		// The image was rebuilt under the container - recreate it so the
-		// running service actually uses the new image.
-		fmt.Printf("Recreating service %s with rebuilt image...\n", name)
+		// running service actually uses the new image. Or the container
+		// comes from a zdev that held it at a sync gate inside the
+		// container: nothing opens that gate anymore, so starting it would
+		// leave it waiting. (A running one is past the gate and stays.)
+		if rebuilt {
+			fmt.Printf("Recreating service %s with rebuilt image...\n", name)
+		} else {
+			fmt.Printf("Recreating service %s (it no longer waits for the file sync inside the container)...\n", name)
+		}
 		// Resolve before touching the old container so failures preserve it.
 		if err := p.prefetchSecrets(ctx, name, svc); err != nil {
 			return err
@@ -566,18 +578,13 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 			return err
 		}
 	} else if exists {
-		running, err := p.Runtime.IsContainerRunning(ctx, containerName)
-		if err != nil {
-			return err
-		}
-
 		if running {
 			fmt.Printf("Service %s is already running\n", name)
 			return nil
 		}
 
 		fmt.Printf("Starting service %s...\n", name)
-		err = p.startContainer(ctx, containerName)
+		err = p.startContainer(ctx, name)
 		if err == nil {
 			return nil
 		}
@@ -616,14 +623,6 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 		}
 	}
 
-	// Gate the image's own entrypoint when there is no command: to wrap.
-	// An image zdev can't wrap starts the moment the container does, racing
-	// the initial sync - say so instead of failing mysteriously later.
-	p.resolveImageGate(ctx, name, svc, mutagenEnabled, mutagenMounts)
-	if gate, ok := p.imageGates[name]; ok && !gate.Wrap {
-		fmt.Printf("Warning: service %s has synced mounts, but zdev can't hold it until the sync completes (%s) - it starts before file sync completes\n", name, gate.Reason)
-	}
-
 	// Build container config (single source of truth)
 	cfg := p.buildContainerConfig(name, svc, mutagenEnabled, mutagenMounts)
 
@@ -641,7 +640,7 @@ func (p *Project) startServiceWithMutagen(ctx context.Context, name string, svc 
 	}
 
 	fmt.Printf("Starting service %s...\n", name)
-	return p.startContainer(ctx, containerName)
+	return p.startContainer(ctx, name)
 }
 
 // requireService returns an error when name is not declared in the
@@ -676,18 +675,25 @@ func (p *Project) ensureNamedVolumes(ctx context.Context) error {
 // container. Used by the recreate paths, which announce their own
 // intent ("Recreating service...") - this helper is silent.
 func (p *Project) removeServiceContainer(ctx context.Context, serviceName string) error {
-	containerName := p.ContainerName(serviceName)
+	if err := p.removeContainer(ctx, p.ContainerName(serviceName)); err != nil {
+		return fmt.Errorf("service %s: %w", serviceName, err)
+	}
+	return nil
+}
+
+// removeContainer stops (if running) and removes a container, silently.
+func (p *Project) removeContainer(ctx context.Context, containerName string) error {
 	running, err := p.Runtime.IsContainerRunning(ctx, containerName)
 	if err != nil {
 		return err
 	}
 	if running {
 		if err := p.Runtime.StopContainer(ctx, containerName); err != nil {
-			return fmt.Errorf("failed to stop service %s: %w", serviceName, err)
+			return fmt.Errorf("failed to stop %s: %w", containerName, err)
 		}
 	}
 	if err := p.Runtime.RemoveContainer(ctx, containerName); err != nil {
-		return fmt.Errorf("failed to remove service %s: %w", serviceName, err)
+		return fmt.Errorf("failed to remove %s: %w", containerName, err)
 	}
 	return nil
 }
@@ -726,27 +732,6 @@ func (p *Project) serviceMutagenMounts(name string) []MutagenSyncMount {
 	return mounts
 }
 
-// pauseServiceMutagenSessions pauses the sync sessions for the given
-// mounts, warning instead of failing - a stuck session must not block a
-// stop or restart.
-func (p *Project) pauseServiceMutagenSessions(ctx context.Context, mounts []MutagenSyncMount) {
-	if len(mounts) == 0 {
-		return
-	}
-	m, err := p.EnsureMutagen(ctx)
-	if err != nil {
-		return
-	}
-	for _, mount := range mounts {
-		if exists, _ := m.SessionExists(ctx, mount.SessionName); exists {
-			fmt.Printf("Pausing sync session %s...\n", mount.SessionName)
-			if err := m.PauseSession(ctx, mount.SessionName); err != nil {
-				fmt.Printf("Warning: could not pause session %s: %v\n", mount.SessionName, err)
-			}
-		}
-	}
-}
-
 // registerAndConnect records the project's routing ports in global state,
 // keeps its certificate in line with its routed hosts,
 // and attaches the enabled shared services and link networks. Runs at
@@ -776,9 +761,9 @@ func (p *Project) registerAndConnect(ctx context.Context) error {
 	return nil
 }
 
-// StopService stops a single service container. Pauses only the Mutagen
-// sessions tied to that service. Other services in the project remain
-// running. To start it back up, use `zdev start <service>` (or `zdev
+// StopService stops a single service container. Its sync keeps running in
+// the sync container, so edits made meanwhile are there at the next start.
+// Other services in the project remain running. To start it back up, use `zdev start <service>` (or `zdev
 // restart <service>` for an in-place bounce of an existing container).
 func (p *Project) StopService(ctx context.Context, name string) error {
 	if err := p.requireService(name); err != nil {
@@ -793,8 +778,6 @@ func (p *Project) StopService(ctx context.Context, name string) error {
 		fmt.Printf("Service %s is not running\n", name)
 		return nil
 	}
-
-	p.pauseServiceMutagenSessions(ctx, p.serviceMutagenMounts(name))
 
 	return p.stopServiceContainer(ctx, name)
 }
@@ -819,6 +802,7 @@ func (p *Project) Stop(ctx context.Context) error {
 			return err
 		}
 	}
+	p.stopSyncHolders(ctx)
 	return nil
 }
 
@@ -916,6 +900,9 @@ func (p *Project) removeStaleProjectContainers(ctx context.Context) (bool, error
 	current := make(map[string]bool, len(p.Config.Services))
 	for serviceName := range p.Config.Services {
 		current[p.ContainerName(serviceName)] = true
+	}
+	for _, name := range p.syncHolderNames() {
+		current[name] = true
 	}
 
 	removed := false
@@ -1043,45 +1030,28 @@ func (p *Project) Update(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	// Mutagen state is prepared lazily on first need: a no-op `zdev update`
-	// (no service drifted) shouldn't pay the daemon-startup + volume-create
-	// cost. `serviceNeedsRecreate` does its own lightweight mount discovery
-	// (no daemon) for the hash compare, so the diff stays cheap.
-	//
-	// Once prepared, the same context is reused for every recreated service
-	// in this run. Without this discipline, a recreated container is built
-	// with `mutagenEnabled=false` and silently swaps the named sync volume
-	// for a raw bind mount, dropping anything in the Mutagen ignore list
-	// (vendor/, .setup-complete) that lived only inside the volume.
-	var (
-		mutagenPrepared bool
-		mDaemon         *mutagen.Mutagen
-		mutagenMounts   []MutagenSyncMount
-		mutagenMountMap MutagenMounts
-	)
-	prepare := func() error {
-		if mutagenPrepared {
-			return nil
-		}
-		daemon, mounts, mountMap, err := p.prepareMutagen(ctx)
-		if err != nil {
-			return err
-		}
-		mDaemon = daemon
-		mutagenMounts = mounts
-		mutagenMountMap = mountMap
-		mutagenPrepared = true
-		return nil
+	// Every recreated service below is built from this one Mutagen state.
+	// A container built with `mutagenEnabled=false` while the project has
+	// sync mounts silently swaps the named sync volume for a raw bind mount,
+	// dropping anything in the Mutagen ignore list (vendor/) that lived only
+	// inside the volume.
+	mDaemon, mutagenMounts, mutagenMountMap, err := p.prepareMutagen(ctx)
+	if err != nil {
+		return updated, err
 	}
+	// Sync before any service is (re)created, on every update: Mutagen-only
+	// changes (owner/group/mode, ignores) are picked up on otherwise no-op
+	// updates too. A no-op without Mutagen or sync mounts.
+	blocked := p.syncMounts(ctx, mDaemon, mutagenMounts)
 	startService := func(serviceName string, svc config.ServiceConfig) error {
-		if err := prepare(); err != nil {
-			return err
-		}
 		return p.startServiceWithMutagen(ctx, serviceName, svc, mDaemon != nil, mutagenMountMap)
 	}
 
 	// Check each service for changes
 	for serviceName, svc := range p.Config.Services {
+		if blocked[serviceName] != nil {
+			continue
+		}
 		changed, err := p.updateService(ctx, serviceName, svc, startService)
 		if err != nil {
 			return updated, err
@@ -1089,19 +1059,7 @@ func (p *Project) Update(ctx context.Context) (bool, error) {
 		updated = updated || changed
 	}
 
-	// Always run prepare+finalize so Mutagen-only changes (per-service
-	// owner/group/mode tweaks) are picked up even on otherwise-no-op updates.
-	// Both calls are no-ops when Mutagen is disabled globally or the project
-	// has no sync mounts, so the cost on irrelevant projects is negligible.
-	if err := prepare(); err != nil {
-		return updated, err
-	}
-	var syncErr error
-	if mutagenPrepared {
-		syncErr = p.finalizeMutagen(ctx, mDaemon, mutagenMounts)
-	}
-
-	return updated, errors.Join(syncErr, p.registerAndConnect(ctx))
+	return updated, errors.Join(blockedError(blocked), p.registerAndConnect(ctx))
 }
 
 type updateServiceStarter func(string, config.ServiceConfig) error
@@ -1166,7 +1124,7 @@ func (p *Project) updateService(ctx context.Context, serviceName string, svc con
 	}
 	if !running {
 		fmt.Printf("Starting service %s...\n", serviceName)
-		if err := p.startContainer(ctx, containerName); err != nil {
+		if err := p.startContainer(ctx, serviceName); err != nil {
 			return false, fmt.Errorf("failed to start service %s: %w", serviceName, err)
 		}
 	}
@@ -1197,7 +1155,6 @@ func (p *Project) serviceNeedsRecreate(ctx context.Context, serviceName string, 
 	if mutagenEnabled {
 		mutagenMountMap = NewMutagenMounts(p.GetMutagenSyncMounts())
 	}
-	p.resolveImageGate(ctx, serviceName, svc, mutagenEnabled, mutagenMountMap)
 	expectedCfg := p.buildContainerConfig(serviceName, svc, mutagenEnabled, mutagenMountMap)
 
 	return currentLabels[runtime.ConfigHashLabel] != expectedCfg.Labels[runtime.ConfigHashLabel], nil
@@ -1296,17 +1253,15 @@ func (p *Project) buildContainerConfig(name string, svc config.ServiceConfig, mu
 	// loudly instead of being silently shadowed.
 	applyCATrust(&cfg)
 
-	// Parse command
 	if svc.Command != "" {
-		// When Mutagen is enabled for this service, wrap with sync-ready gate
-		if mutagenEnabled && mutagenMounts.Has(name) {
-			cfg.Command = []string{"sh", "-c", SyncGateCommand(svc.Command)}
-		} else {
-			cfg.Command = []string{"sh", "-c", svc.Command}
-		}
-	} else if gate := p.imageGates[name]; gate.Wrap && mutagenEnabled && mutagenMounts.Has(name) {
-		// No command to wrap: wrap the image's own entrypoint instead.
-		cfg.Entrypoint, cfg.Command = gatedEntrypoint(gate.Args)
+		cfg.Command = []string{"sh", "-c", svc.Command}
+	}
+
+	// Synced directories are filled before this container starts (see
+	// sync_holder.go); the label tells such a container from one whose
+	// command still waits inside the container.
+	if mutagenEnabled && mutagenMounts.Has(name) {
+		cfg.Labels[syncedLabel] = syncedLabelValue
 	}
 
 	// Stamp a deterministic hash of the final config so serviceNeedsRecreate
@@ -1393,7 +1348,7 @@ func (p *Project) Restart(ctx context.Context) error {
 // RestartService bounces a single service container in-place. Skips the
 // project-wide setup (network, volumes, state, shared services) since
 // those are assumed to already be in place from a prior `zdev start`.
-// Pauses and resumes only the Mutagen sync sessions tied to this service.
+// The service's sync is brought up to date before it starts again.
 // To pick up config changes, use `zdev update` instead.
 func (p *Project) RestartService(ctx context.Context, name string) error {
 	if err := p.requireService(name); err != nil {
@@ -1410,7 +1365,10 @@ func (p *Project) RestartService(ctx context.Context, name string) error {
 	}
 
 	serviceMounts := p.serviceMutagenMounts(name)
-	p.pauseServiceMutagenSessions(ctx, serviceMounts)
+	if len(serviceMounts) > 0 && p.legacyGated(ctx, name) {
+		// Restart reuses the container in place and has no create path.
+		return fmt.Errorf("service %s was created by an older zdev and would wait for a file sync signal that no longer comes - run 'zdev update' once to recreate it", name)
+	}
 
 	running, err := p.Runtime.IsContainerRunning(ctx, containerName)
 	if err != nil {
@@ -1423,22 +1381,24 @@ func (p *Project) RestartService(ctx context.Context, name string) error {
 		}
 	}
 
+	if len(serviceMounts) > 0 {
+		m, err := p.EnsureMutagen(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to initialize Mutagen: %w", err)
+		}
+		if err := blockedError(p.syncMounts(ctx, m, serviceMounts)); err != nil {
+			return err
+		}
+	}
+
 	fmt.Printf("Starting service %s...\n", name)
-	if err := p.startContainer(ctx, containerName); err != nil {
+	if err := p.startContainer(ctx, name); err != nil {
 		if isStaleNetworkError(err) {
 			// Restart reuses the container in place and has no create path,
 			// so it can't clear the stale network reference itself.
 			return fmt.Errorf("service %s references a network that no longer exists - run 'zdev start %s' to recreate the container: %w", name, name, err)
 		}
 		return fmt.Errorf("failed to start service %s: %w", name, err)
-	}
-
-	if len(serviceMounts) > 0 {
-		if m, err := p.EnsureMutagen(ctx); err == nil {
-			if err := p.finalizeMutagen(ctx, m, serviceMounts); err != nil {
-				return err
-			}
-		}
 	}
 
 	p.warnOutdatedServices(ctx, map[string]bool{name: true})

@@ -153,7 +153,7 @@ func runMutagenResetImpl(ctx context.Context, proj *project.Project) error {
 	fmt.Println()
 
 	// Work one service at a time: terminate and recreate its sessions
-	// together, and skip services whose container is stopped. Terminating
+	// together, and skip services whose sync container is stopped. Terminating
 	// every session in the project up front and only then recreating them
 	// left a partially-stopped project worse off than before - the first
 	// unreachable container aborted the run, and the healthy services never
@@ -172,14 +172,14 @@ func runMutagenResetImpl(ctx context.Context, proj *project.Project) error {
 	)
 
 	for _, serviceName := range serviceNames {
-		containerName := proj.ContainerName(serviceName)
+		containerName := proj.SyncHolderName(serviceName)
 		running, err := proj.Runtime.IsContainerRunning(ctx, containerName)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("failed to check container %s: %w", containerName, err))
 			continue
 		}
 		if !running {
-			fmt.Printf("Skipping %s - container is not running\n", serviceName)
+			fmt.Printf("Skipping %s - its sync container is not running\n", serviceName)
 			skipped++
 			continue
 		}

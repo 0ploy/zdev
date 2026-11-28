@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,47 +14,6 @@ import (
 	"github.com/0ploy/zdev/internal/runtime"
 	"github.com/0ploy/zdev/internal/tools"
 )
-
-const (
-	// syncReadyFlag is touched by zdev once a service's sync mounts are
-	// verified; the command wrapper waits for it before exec'ing the service.
-	//
-	// It lives in /tmp because the wrapper runs as the image's default user,
-	// which on plenty of images (percona, postgres, node) cannot write to /.
-	// Such a container could neither be signalled nor clear a stale flag of
-	// its own, so the gate would either deadlock or be skipped outright. /tmp
-	// is 1777 in every image that has a shell to run the wrapper in.
-	syncReadyFlag = "/tmp/.zdev-sync-ready"
-
-	// syncWaitingFlag is raised by the wrapper itself to announce that it has
-	// cleared the ready flag and is now waiting. It exists so zdev can order
-	// itself against the wrapper instead of racing it.
-	syncWaitingFlag = "/tmp/.zdev-sync-waiting"
-
-	// legacySyncReadyFlag is the pre-/tmp location. zdev still touches it, as
-	// root and best-effort, because template entrypoints were documented to
-	// wait on it themselves. Nothing in zdev reads it.
-	legacySyncReadyFlag = "/.zdev-sync-ready"
-
-	// syncGateWaitTimeout bounds how long zdev waits for the wrapper to reach
-	// the gate before signalling anyway.
-	syncGateWaitTimeout = 10 * time.Second
-
-	// syncGatePollInterval is how often the wrapper's readiness is polled.
-	syncGatePollInterval = 200 * time.Millisecond
-)
-
-// SyncGateCommand wraps a service command in the sync-ready gate.
-//
-// The gate is re-armed on every container start: the flag lives in the
-// container's writable layer, so a container that was let through once would
-// skip the gate on every subsequent `docker start` - which is how a service
-// that died on an empty directory could never recover without `docker rm`.
-// Clearing it here (as PID 1, before anything else) makes the gate effective
-// for plain `docker start` too, not only for containers zdev just created.
-func SyncGateCommand(command string) string {
-	return syncGatePrelude() + "; exec sh -c " + shellQuote(command)
-}
 
 // MutagenSyncMount describes a bind mount to be synced via Mutagen
 type MutagenSyncMount struct {
@@ -115,8 +73,7 @@ func (p *Project) GetMutagenSyncMounts() []MutagenSyncMount {
 // declaration order.
 //
 // Binds listed in the service's mutagen.no_sync are skipped entirely: they
-// stay native Docker binds, which is the only way to guarantee content is
-// there before the container's entrypoint runs.
+// stay native Docker binds.
 //
 // Naming rule: a service with exactly ONE directory bind keeps the historic
 // per-service volume and session names, so the common case needs no migration
@@ -304,7 +261,6 @@ func (p *Project) createMutagenVolumes(ctx context.Context, mounts []MutagenSync
 // through it, so a session created by either carries the same ignores and the
 // same per-service ownership defaults and the global sync mode.
 func (p *Project) SessionConfigFor(mount MutagenSyncMount) mutagen.SessionConfig {
-	containerName := p.ContainerName(mount.ServiceName)
 	var syncMode string
 	if globalCfg, err := config.LoadGlobalConfig(); err == nil {
 		syncMode = globalCfg.Mutagen.SyncMode
@@ -312,7 +268,7 @@ func (p *Project) SessionConfigFor(mount MutagenSyncMount) mutagen.SessionConfig
 	return mutagen.SessionConfig{
 		Name:                     mount.SessionName,
 		Alpha:                    mount.HostPath,
-		Beta:                     fmt.Sprintf("docker://%s%s", containerName, mount.ContainerPath),
+		Beta:                     fmt.Sprintf("docker://%s%s", p.SyncHolderName(mount.ServiceName), mount.ContainerPath),
 		Ignores:                  p.sessionIgnores(mount, mutagen.MergeIgnores(p.Config.Mutagen.Ignore)),
 		SyncMode:                 syncMode,
 		DefaultOwnerBeta:         mount.Owner,
@@ -325,23 +281,23 @@ func (p *Project) SessionConfigFor(mount MutagenSyncMount) mutagen.SessionConfig
 // startMutagenSessions creates or resumes Mutagen sync sessions. It returns
 // the names of sessions that were freshly (re)created during this call, so
 // the caller can perform post-creation work (e.g., chown pre-existing files
-// in the container after the initial flush).
+// in the container after the initial flush), and the reason for every session
+// that could not be brought up.
 //
-// Every mount is attempted even when an earlier one fails, and the failures
-// come back joined. Returning on the first error let a single dead container
-// strip the sessions off every service behind it in the list - and since the
-// list is built from a map iteration, which services those were changed from
-// run to run.
-func (p *Project) startMutagenSessions(ctx context.Context, m *mutagen.Mutagen, mounts []MutagenSyncMount) (map[string]bool, error) {
+// Every mount is attempted even when an earlier one fails. Returning on the
+// first error let a single broken session strip the sessions off every
+// service behind it in the list - and since the list is built from a map
+// iteration, which services those were changed from run to run.
+func (p *Project) startMutagenSessions(ctx context.Context, m *mutagen.Mutagen, mounts []MutagenSyncMount) (recreated map[string]bool, failed map[string]string) {
 	p.migrateLegacySessions(ctx, m, mounts)
 
-	recreated := make(map[string]bool)
-	var errs []error
+	recreated = make(map[string]bool)
+	failed = make(map[string]string)
 
 	for _, mount := range mounts {
 		created, err := p.ensureMutagenSession(ctx, m, mount)
 		if err != nil {
-			errs = append(errs, err)
+			failed[mount.SessionName] = err.Error()
 			continue
 		}
 		if created {
@@ -349,7 +305,7 @@ func (p *Project) startMutagenSessions(ctx context.Context, m *mutagen.Mutagen, 
 		}
 	}
 
-	return recreated, errors.Join(errs...)
+	return recreated, failed
 }
 
 // ensureMutagenSession resumes the session for one mount when its config is
@@ -587,9 +543,9 @@ func (p *Project) terminateMutagenSessions(ctx context.Context) {
 // waitForInitialSync waits for Mutagen sync sessions to complete initial sync
 // and reports, per session name, which ones actually got there.
 //
-// A flush that returns without error proves nothing on its own: the beta
-// endpoint is the service container, so the session can be unable to reach it,
-// or reach it and fail to write a single file, and still flush cleanly. Both
+// A flush that returns without error proves nothing on its own: the session
+// can be unable to reach its sync container, or reach it and fail to write a
+// single file, and still flush cleanly. Both
 // are checked, and the returned map holds a reason for every mount that is NOT
 // usable - an empty map means all of them are.
 func (p *Project) waitForInitialSync(ctx context.Context, m *mutagen.Mutagen, mounts []MutagenSyncMount, timeout time.Duration) map[string]string {
@@ -702,34 +658,8 @@ func (p *Project) prepareMutagen(ctx context.Context) (*mutagen.Mutagen, []Mutag
 	return m, mounts, NewMutagenMounts(mounts), nil
 }
 
-// finalizeMutagen starts/resumes sync sessions for the given mounts, waits for
-// the initial sync, and signals containers that they may proceed past the
-// sync-ready gate. Safe to call with a nil daemon or empty mounts (no-op).
-//
-// For sessions freshly (re)created in this call, after the initial flush we
-// chown the synced tree inside the container to the configured owner/group.
-// Mutagen's --default-*-beta flags only stamp NEW files, so without this step
-// pre-existing container-side files (or files synced before a config change)
-// would keep their previous ownership and the in-container process (e.g.
-// www-data) would still be unable to read them.
-func (p *Project) finalizeMutagen(ctx context.Context, m *mutagen.Mutagen, mounts []MutagenSyncMount) error {
-	if m == nil || len(mounts) == 0 {
-		return nil
-	}
-	// A session failure is reported, not fatal: the services whose sessions
-	// did come up still deserve their gate opened.
-	recreated, sessionErr := p.startMutagenSessions(ctx, m, mounts)
-	failed := p.waitForInitialSync(ctx, m, mounts, 60*time.Second)
-	signalErr := p.signalSyncReady(ctx, mounts, failed)
-	p.applyPostSyncOwnership(ctx, mounts, recreated, failed)
-	if err := errors.Join(sessionErr, signalErr); err != nil {
-		return fmt.Errorf("Mutagen sync did not complete: %w", err)
-	}
-	return nil
-}
-
-// applyPostSyncOwnership runs `chown -R` inside each container whose Mutagen
-// session was just (re)created and whose service config sets a Mutagen owner
+// applyPostSyncOwnership runs `chown -R` in the sync container of each mount
+// whose Mutagen session was just (re)created and whose service config sets a Mutagen owner
 // or group. Best-effort: failures are logged but don't block startup.
 func (p *Project) applyPostSyncOwnership(ctx context.Context, mounts []MutagenSyncMount, recreated map[string]bool, failed map[string]string) {
 	for _, mount := range mounts {
@@ -743,7 +673,7 @@ func (p *Project) applyPostSyncOwnership(ctx context.Context, mounts []MutagenSy
 		if mount.Group != "" {
 			spec = spec + ":" + mount.Group
 		}
-		containerName := p.ContainerName(mount.ServiceName)
+		containerName := p.SyncHolderName(mount.ServiceName)
 		fmt.Printf("Applying ownership %s to %s in %s...\n", spec, mount.ContainerPath, containerName)
 		// As root: chown is a root operation, and the images that need this
 		// setting at all are exactly the ones whose default user is not root.
@@ -788,104 +718,4 @@ func (p *Project) transformVolumesForMutagen(serviceName string, volumes []strin
 	}
 
 	return result
-}
-
-// signalSyncReady writes the marker file that unblocks the sync-ready gate in
-// a container's command wrapper - but only for services whose sync mounts ALL
-// reached a usable state.
-//
-// Opening the gate on a half-synced service is what turned a sync failure into
-// a dead container: the command starts against an empty or stale directory,
-// exits in milliseconds, and takes down the very beta endpoint the session
-// needs in order to recover. Leaving the gate shut keeps the container alive
-// and waiting, so a later `zdev start` can still fix it.
-func (p *Project) signalSyncReady(ctx context.Context, mounts []MutagenSyncMount, failed map[string]string) error {
-	byService := NewMutagenMounts(mounts)
-
-	names := make([]string, 0, len(byService))
-	for serviceName := range byService {
-		names = append(names, serviceName)
-	}
-	sort.Strings(names)
-
-	var errs []error
-	for _, serviceName := range names {
-		var blocked []string
-		for _, mount := range byService[serviceName] {
-			if reason, bad := failed[mount.SessionName]; bad {
-				blocked = append(blocked, fmt.Sprintf("%s (%s)", mount.ContainerPath, reason))
-			}
-		}
-		if len(blocked) > 0 {
-			errs = append(errs, fmt.Errorf(
-				"sync for %s never completed at %s - the container is holding at the sync-ready gate instead of starting against an empty directory; check 'zdev mutagen status'",
-				serviceName, strings.Join(blocked, ", ")))
-			continue
-		}
-
-		containerName := p.ContainerName(serviceName)
-		p.awaitSyncGate(ctx, serviceName, containerName)
-		if err := p.openSyncGate(ctx, containerName); err != nil {
-			errs = append(errs, fmt.Errorf("could not signal sync-ready for %s: %w", serviceName, err))
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
-// openSyncGate raises the ready flag inside a container. The flag lives in
-// /tmp so the image's own user can raise and clear it; the pre-/tmp path is
-// touched too, as root, for entrypoints that were documented to wait on it
-// themselves. Only the /tmp one is required to succeed.
-func (p *Project) openSyncGate(ctx context.Context, containerName string) error {
-	err := p.Runtime.Exec(ctx, containerName,
-		[]string{"sh", "-c", "touch " + syncReadyFlag}, false, runtime.ExecOptions{})
-	if err != nil {
-		return err
-	}
-
-	_ = p.Runtime.Exec(ctx, containerName,
-		[]string{"sh", "-c", "touch " + legacySyncReadyFlag}, false, runtime.ExecOptions{User: "root"})
-	return nil
-}
-
-// awaitSyncGate waits for the container's wrapper to report that it is sitting
-// at the gate. The wrapper clears the ready flag on every start (the flag
-// lives in the writable layer and would otherwise survive), so signalling
-// before the wrapper has run would set a flag it is about to delete - and the
-// service would then wait forever. Best-effort: a service whose command isn't
-// wrapped never raises the marker, and services that are slow to start are
-// signalled anyway rather than held up.
-func (p *Project) awaitSyncGate(ctx context.Context, serviceName, containerName string) {
-	if !p.syncGated(serviceName, p.Config.Services[serviceName]) {
-		return // no wrapper, no gate
-	}
-	// Nothing to wait for if the container isn't up - don't spend the whole
-	// timeout on a service that is already down.
-	if running, err := p.Runtime.IsContainerRunning(ctx, containerName); err != nil || !running {
-		return
-	}
-
-	// A container this run did not start has had its wrapper run long ago:
-	// it is either still held at the gate (an earlier sync failed) or past
-	// it, and the waiting flag it deleted on the way through never comes
-	// back. Opening the gate is right in both cases, so there is nothing to
-	// wait for - polling would burn the full timeout per service on every
-	// no-op `zdev start` / `zdev update`.
-	if !p.startedContainers[containerName] {
-		return
-	}
-
-	deadline := time.Now().Add(syncGateWaitTimeout)
-	for time.Now().Before(deadline) {
-		err := p.Runtime.Exec(ctx, containerName,
-			[]string{"sh", "-c", "test -f " + syncWaitingFlag}, false, runtime.ExecOptions{})
-		if err == nil {
-			return
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		time.Sleep(syncGatePollInterval)
-	}
 }

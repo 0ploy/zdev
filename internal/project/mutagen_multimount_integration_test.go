@@ -4,6 +4,7 @@ package project
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -146,73 +147,118 @@ func TestProject_MultiMountGivesEachBindItsOwnVolumeAndSession(t *testing.T) {
 	}
 }
 
-// TestProject_SyncGateReArmsOnPlainDockerStart pins the recovery half of the
-// fix. The sync-ready flag lives in the container's writable layer, so before
-// the wrapper cleared it on startup a container that had been let through once
-// would skip the gate on every later start - racing straight into a directory
-// nothing had filled yet, dying, and staying dead until someone thought to
-// `docker rm` it. `zdev start` must be able to recover such a container.
-func TestProject_SyncGateReArmsOnPlainDockerStart(t *testing.T) {
+// TestProject_SyncContainerCarriesTheSync pins what the sync container buys.
+// The service starts with its own command, no wait in front of it: the
+// fixture's command exits when either mount is empty at that moment, so a
+// running service proves the files were there first. And the sync belongs to
+// the sync container, so a service removed behind zdev's back comes back to a
+// directory that kept up with the host meanwhile.
+func TestProject_SyncContainerCarriesTheSync(t *testing.T) {
 	_ = skipIfMutagenNotAvailable(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	proj := loadMultiMountFixture(t, ctx)
+	docker := dockerRuntime.NewDockerCLI()
 	containerName := proj.ContainerName("app")
+	holderName := proj.SyncHolderName("app")
 
 	if err := proj.Start(ctx); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
+	requireRunning := func(name string) {
+		t.Helper()
+		running, err := docker.IsContainerRunning(ctx, name)
+		if err != nil {
+			t.Fatalf("IsContainerRunning(%s) failed: %v", name, err)
+		}
+		if !running {
+			logs, _ := exec.CommandContext(ctx, "docker", "logs", name).CombinedOutput()
+			t.Fatalf("%s is not running; logs: %s", name, logs)
+		}
+	}
+	requireRunning(holderName)
+	requireRunning(containerName)
 
-	// Bounce the container behind zdev's back, the way a Docker Desktop
-	// restart or a manual `docker start` would.
-	if out, err := exec.CommandContext(ctx, "docker", "stop", containerName).CombinedOutput(); err != nil {
-		t.Fatalf("docker stop: %v (%s)", err, out)
-	}
-	if out, err := exec.CommandContext(ctx, "docker", "start", containerName).CombinedOutput(); err != nil {
-		t.Fatalf("docker start: %v (%s)", err, out)
-	}
-
-	// The wrapper must have cleared the stale flag and be holding at the gate.
-	if err := waitForContainerFile(ctx, containerName, syncWaitingFlag, 30*time.Second); err != nil {
-		t.Fatalf("container did not reach the sync-ready gate after a plain docker start: %v", err)
-	}
-	if containerFileExists(ctx, containerName, syncReadyFlag) {
-		t.Error("the stale sync-ready flag survived the restart - the gate was skipped")
-	}
-
-	// And `zdev start` alone has to get it running again, with no docker rm.
-	if err := proj.Start(ctx); err != nil {
-		t.Fatalf("Start after restart failed: %v", err)
-	}
-	if err := waitForContainerFile(ctx, containerName, syncReadyFlag, 60*time.Second); err != nil {
-		t.Fatalf("zdev start did not reopen the sync-ready gate: %v", err)
-	}
-
-	running, err := dockerRuntime.NewDockerCLI().IsContainerRunning(ctx, containerName)
+	cmdline, err := exec.CommandContext(ctx, "docker", "inspect", containerName,
+		"--format", "{{json .Config.Entrypoint}} {{json .Config.Cmd}}").Output()
 	if err != nil {
-		t.Fatalf("IsContainerRunning failed: %v", err)
+		t.Fatalf("docker inspect: %v", err)
 	}
-	if !running {
-		logs, _ := exec.CommandContext(ctx, "docker", "logs", containerName).CombinedOutput()
-		t.Fatalf("container is not running after recovery; logs: %s", logs)
+	if strings.Contains(string(cmdline), "sync-ready") {
+		t.Errorf("the service still waits for the sync inside the container: %s", cmdline)
+	}
+
+	// The sync container mounts the same volumes at the same paths.
+	serviceMounts := containerVolumeMounts(t, ctx, containerName)
+	holderMounts := containerVolumeMounts(t, ctx, holderName)
+	for _, path := range []string{"/app", "/opt/etc/app"} {
+		if holderMounts[path] == "" || holderMounts[path] != serviceMounts[path] {
+			t.Errorf("%s: sync container has volume %q, service has %q", path, holderMounts[path], serviceMounts[path])
+		}
+	}
+
+	// Remove the service behind zdev's back and change the host meanwhile.
+	if out, err := exec.CommandContext(ctx, "docker", "rm", "-f", containerName).CombinedOutput(); err != nil {
+		t.Fatalf("docker rm: %v (%s)", err, out)
+	}
+	added := filepath.Join(proj.Dir, "src", "added-while-down")
+	if err := os.WriteFile(added, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(added) })
+
+	if err := proj.Start(ctx); err != nil {
+		t.Fatalf("Start after removing the service failed: %v", err)
+	}
+	requireRunning(containerName)
+	if !containerFileExists(ctx, containerName, "/app/added-while-down") {
+		t.Error("the recreated service does not see a file added while it was gone")
+	}
+
+	// A sync container lost the same way is replaced, and its sessions
+	// reconnect to the new one.
+	if out, err := exec.CommandContext(ctx, "docker", "rm", "-f", holderName).CombinedOutput(); err != nil {
+		t.Fatalf("docker rm: %v (%s)", err, out)
+	}
+	second := filepath.Join(proj.Dir, "src", "added-without-sync-container")
+	if err := os.WriteFile(second, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(second) })
+	if err := proj.Start(ctx); err != nil {
+		t.Fatalf("Start after removing the sync container failed: %v", err)
+	}
+	requireRunning(holderName)
+	if !containerFileExists(ctx, containerName, "/app/added-without-sync-container") {
+		t.Error("the sync did not resume against the replaced sync container")
+	}
+
+	// Stop takes the sync container down with the project, start brings both back.
+	if err := proj.Stop(ctx); err != nil {
+		t.Fatalf("Stop failed: %v", err)
+	}
+	if running, _ := docker.IsContainerRunning(ctx, holderName); running {
+		t.Error("the sync container kept running after zdev stop")
+	}
+	if err := proj.Start(ctx); err != nil {
+		t.Fatalf("Start after stop failed: %v", err)
+	}
+	requireRunning(holderName)
+	requireRunning(containerName)
+
+	// And down leaves nothing of it behind.
+	if err := proj.Down(ctx, true); err != nil {
+		t.Fatalf("Down failed: %v", err)
+	}
+	if exists, _ := docker.ContainerExists(ctx, holderName); exists {
+		t.Error("the sync container survived zdev down")
 	}
 }
 
 func containerFileExists(ctx context.Context, containerName, path string) bool {
 	return exec.CommandContext(ctx, "docker", "exec", containerName, "test", "-f", path).Run() == nil
-}
-
-func waitForContainerFile(ctx context.Context, containerName, path string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if containerFileExists(ctx, containerName, path) {
-			return nil
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	return context.DeadlineExceeded
 }
 
 // TestProject_StartRecoversContainerPinnedToRemovedNetwork covers a failure
@@ -296,12 +342,8 @@ func detachSharedEndpoints(t *testing.T, ctx context.Context, networkName string
 	}
 }
 
-// TestProject_NoSyncKeepsABindNative pins the escape hatch for directories a
-// container reads during startup. Everything else about sync is an
-// optimisation; this is a correctness requirement, because a sync volume is
-// empty until the session has been resumed and flushed, which happens after
-// the container is already running. A plain bind is there from the first
-// instant, so no_sync has to keep the mount native end to end.
+// TestProject_NoSyncKeepsABindNative pins the escape hatch from sync:
+// no_sync has to keep the mount native end to end.
 func TestProject_NoSyncKeepsABindNative(t *testing.T) {
 	_ = skipIfMutagenNotAvailable(t)
 

@@ -149,6 +149,9 @@ func planCleanup(ctx context.Context, projects map[string]state.ProjectEntry, li
 		loaded := &project.Project{Config: cfg, Dir: entry.Path}
 		for serviceName := range cfg.Services {
 			knownContainers[project.ContainerNameFor(serviceName, cfg.Name)] = true
+			// Its sync container, whether or not this config still syncs:
+			// `zdev update` removes one that is no longer needed.
+			knownContainers[project.SyncHolderNameFor(serviceName, cfg.Name)] = true
 			// Kept for services whose sync volume predates per-mount
 			// naming, or whose bind source is temporarily absent: an
 			// in-use sync volume must never be offered for pruning.

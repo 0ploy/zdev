@@ -76,7 +76,7 @@ func ComputeConfigHash(cfg ContainerConfig) string {
 		Ports       []string
 		NetworkName string
 		Aliases     []string
-		// Only when set (the sync gate's wrapper), so hashes of containers
+		// Only when set (the sync container's idle shell), so hashes of containers
 		// that keep their image's entrypoint are unchanged.
 		Entrypoint string `json:",omitempty"`
 	}{

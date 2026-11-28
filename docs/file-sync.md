@@ -40,4 +40,4 @@ zdev mutagen reset   # Recreate sync sessions (if stuck)
 
 `zdev mutagen status` reports one line per synced directory, with the state of that mount's own sync session.
 
-Directories that must not be synced (`mutagen.no_sync`) and per-service file ownership (`mutagen.user`, `group`, modes) are covered in [configuration.md](configuration.md#volumes) and the [service fields](configuration.md#service-fields-servicesname).
+The sync container each synced service gets, directories kept out of the sync (`mutagen.no_sync`) and per-service file ownership (`mutagen.user`, `group`, modes) are covered in [configuration.md](configuration.md#volumes) and the [service fields](configuration.md#service-fields-servicesname).

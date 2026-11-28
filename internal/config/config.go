@@ -312,11 +312,8 @@ type ServiceMutagenConfig struct {
 
 	// NoSync lists container paths that must stay plain Docker bind mounts
 	// instead of being synced. Every directory bind is synced by default,
-	// which is right for source trees but wrong for a directory the container
-	// reads ONCE, early: containers start before the sync sessions are
-	// resumed, so an entrypoint that reads /docker-entrypoint-initdb.d, nginx
-	// conf.d, or mounted certificates can find them missing. A plain bind is
-	// present the moment the container starts.
+	// and complete before the service starts; this is for a directory that
+	// should be the host's own (or an image without sh, which can't sync).
 	NoSync []string `yaml:"no_sync"`
 }
 

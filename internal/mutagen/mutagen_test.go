@@ -2,9 +2,6 @@ package mutagen
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -156,14 +153,13 @@ func TestSessionConfigHash(t *testing.T) {
 		t.Fatal("Hash() not deterministic")
 	}
 
-	// Identity-only fields (Name/Alpha/Beta) must NOT shift the hash -
+	// Identity-only fields (Name/Alpha) must NOT shift the hash -
 	// they're session identity, not config drift.
 	identityShift := base
 	identityShift.Name = "different-name"
 	identityShift.Alpha = "/elsewhere"
-	identityShift.Beta = "docker://other/app"
 	if identityShift.Hash() != base.Hash() {
-		t.Error("Hash should ignore Name/Alpha/Beta")
+		t.Error("Hash should ignore Name/Alpha")
 	}
 
 	// Each tracked field shifts the hash.
@@ -177,6 +173,9 @@ func TestSessionConfigHash(t *testing.T) {
 		{"directory_mode", func(c *SessionConfig) { c.DefaultDirectoryModeBeta = "0700" }},
 		{"ignores", func(c *SessionConfig) { c.Ignores = []string{".git"} }},
 		{"sync_mode", func(c *SessionConfig) { c.SyncMode = "one-way-safe" }},
+		// A session keeps its endpoint: one created against the service's
+		// own container has to be recreated against the sync container.
+		{"beta", func(c *SessionConfig) { c.Beta = "docker://sync.app.myproject.zdev/app" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,28 +195,14 @@ func TestSessionConfigHash(t *testing.T) {
 	}
 }
 
-// The default sync mode must hash exactly like sessions created before the
-// mode was configurable, or every existing session gets recreated on upgrade.
-func TestSessionConfigHashDefaultSyncModeIsLegacyHash(t *testing.T) {
+// The default sync mode hashes the same whether it is spelled out or not, so
+// writing it into the global config recreates no session.
+func TestSessionConfigHashDefaultSyncModeIsImplicit(t *testing.T) {
 	cfg := SessionConfig{Ignores: []string{".git"}, DefaultOwnerBeta: "www-data"}
-
-	legacy := struct {
-		Ignores                  []string
-		DefaultOwnerBeta         string
-		DefaultGroupBeta         string
-		DefaultFileModeBeta      string
-		DefaultDirectoryModeBeta string
-	}{Ignores: []string{".git"}, DefaultOwnerBeta: "www-data"}
-	b, _ := json.Marshal(legacy)
-	sum := sha256.Sum256(b)
-	want := hex.EncodeToString(sum[:])
-
-	if got := cfg.Hash(); got != want {
-		t.Errorf("empty SyncMode: hash %s, want legacy %s", got, want)
-	}
+	implicit := cfg.Hash()
 	cfg.SyncMode = DefaultSyncMode
-	if got := cfg.Hash(); got != want {
-		t.Errorf("explicit %s: hash %s, want legacy %s", DefaultSyncMode, got, want)
+	if got := cfg.Hash(); got != implicit {
+		t.Errorf("explicit %s: hash %s, want %s", DefaultSyncMode, got, implicit)
 	}
 }
 

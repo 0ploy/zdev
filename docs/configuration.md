@@ -65,7 +65,7 @@ Then `zdev start`. More complete files for common stacks: [examples.md](examples
 | `mutagen.group` | string | - | Group stamped on synced files inside the container |
 | `mutagen.file_mode` | string | - | Octal mode for synced files (e.g. `"0644"`) |
 | `mutagen.directory_mode` | string | - | Octal mode for synced directories (e.g. `"0755"`) |
-| `mutagen.no_sync` | list | - | Container paths that stay plain Docker binds instead of being synced. For directories read during container startup, which a sync volume cannot guarantee are filled yet |
+| `mutagen.no_sync` | list | - | Container paths that stay plain Docker binds instead of being synced |
 
 Config loading validates project and service names, requires every service to set `image:` or `dockerfile:`, checks routing protocols and port ranges, rejects duplicate TCP/UDP host ports, validates Mutagen file modes, and checks that every `mutagen.no_sync` path matches one of the service's mounts. Unknown fields are rejected in both project and global config files.
 
@@ -127,7 +127,7 @@ variables:
 
 A service can declare as many directory binds as it needs - each one gets its own sync volume and its own sync session, so a second bind is synced just as fully as the first.
 
-Some directories must **not** be synced. A container starts before its sync sessions are resumed, so a directory the entrypoint reads once during startup - `/docker-entrypoint-initdb.d` for MySQL and Postgres, nginx `conf.d`, mounted certificates - would be empty at exactly the moment it is read. List those paths under `mutagen.no_sync` and they stay plain Docker binds, present from the container's first instant:
+zdev syncs before it starts a service, so a synced directory is complete when the entrypoint runs - also one read only once during startup, like `/docker-entrypoint-initdb.d` or nginx `conf.d`. To keep a directory out of the sync anyway, list its path under `mutagen.no_sync` and it stays a plain Docker bind of the host directory:
 
 ```yaml
 services:
@@ -138,14 +138,14 @@ services:
       - ${PROJECTPATH}/src:/app
     mutagen:
       no_sync:
-        - /docker-entrypoint-initdb.d   # seeded before startup, never synced
+        - /docker-entrypoint-initdb.d   # a plain bind, never synced
 ```
 
 Read-only binds (`./conf:/etc/app:ro`) are never synced either: Mutagen writes into the container through the mount, so they always stay plain Docker binds and keep their `:ro`.
 
 Each entry must match one of that service's mount paths, otherwise the config is rejected - a typo would silently sync the directory you meant to keep native. Single-file binds (`${PROJECTPATH}/etc/app/.env:/app/config/.env`) are not synced and stay plain bind mounts - but make sure the file exists on the host before starting, because Docker creates a missing bind source as a *directory*, which turns the entry into a synced directory bind.
 
-zdev holds every synced service until the initial sync is done, so it never starts against an empty or stale directory: a `command:` is wrapped in a short wait, and a service without one gets its image's own entrypoint wrapped the same way (php-fpm, nginx, zpinit in supervise mode keep starting as they always do, just after the sync). Only an image without `sh` can't be held; zdev warns about it at start. If a sync session can't be established, the service's command is held at the sync-ready gate instead of starting against an empty directory, and `zdev start` reports the failure and exits non-zero. Fix the cause and run `zdev start` again - the gate re-arms on every container start, so a service never needs to be removed to recover.
+**The sync container.** Every service with synced directories has a second, idle container next to it, `sync.<service>.<project>.zdev`, from the same image and holding only the sync volumes. Mutagen syncs into that one. `zdev start` brings it up, waits for the sync, and only then creates and starts the service, with its own command and entrypoint untouched. A service that crashes, restarts or is recreated doesn't interrupt the sync, and `zdev stop <service>` keeps that service's sync running; `zdev stop` and `zdev down` take the sync containers along. If a sync can't be completed, the service is not started rather than run against an empty directory, and `zdev start` names the directory and exits non-zero: fix the cause and run `zdev start` again. The image needs `sh` for this; a directory of an image without one goes into `mutagen.no_sync`.
 
 **Named volumes** (`db_data:/var/lib/postgresql/data`) are persistent storage managed by zdev. Use these for data that must survive `zdev down` - database files, uploaded assets, SQLite databases:
 

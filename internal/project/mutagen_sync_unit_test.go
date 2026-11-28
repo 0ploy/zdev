@@ -1,7 +1,6 @@
 package project
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,153 +170,8 @@ func TestValidateMountNames_AcceptsDistinctMounts(t *testing.T) {
 	}
 }
 
-// TestSyncGateCommand_ReArmsGate pins that the wrapper clears the ready flag
-// before waiting on it. The flag lives in the container's writable layer, so a
-// container that was let through once would otherwise skip the gate on every
-// later start and keep racing straight into a possibly-empty directory.
-func TestSyncGateCommand_ReArmsGate(t *testing.T) {
-	got := SyncGateCommand("npm run dev")
-
-	clear := strings.Index(got, "rm -f "+syncReadyFlag)
-	wait := strings.Index(got, "while [ ! -f "+syncReadyFlag)
-	if clear == -1 {
-		t.Fatalf("wrapper never clears the ready flag: %s", got)
-	}
-	if wait == -1 {
-		t.Fatalf("wrapper never waits for the ready flag: %s", got)
-	}
-	if clear > wait {
-		t.Errorf("wrapper waits before clearing the flag: %s", got)
-	}
-	if !strings.Contains(got, "touch "+syncWaitingFlag) {
-		t.Errorf("wrapper never announces that it reached the gate: %s", got)
-	}
-	if !strings.Contains(got, "exec sh -c 'npm run dev'") {
-		t.Errorf("wrapper does not exec the service command: %s", got)
-	}
-}
-
-// TestSignalSyncReady_HoldsGateWhenAMountIsUnsynced is the second half of the
-// reported failure: the gate used to be opened unconditionally, so a service
-// whose sync never completed started against an empty directory, died in
-// milliseconds, and took down the very endpoint its session needed to recover.
-func TestSignalSyncReady_HoldsGateWhenAMountIsUnsynced(t *testing.T) {
-	mock := runtime.NewMockRuntime()
-	p := newSyncTestProject(t, mock,
-		[]string{"src", "etc/app"},
-		[]string{"./etc/app:/opt/etc/app", "./src:/app"})
-
-	mounts := p.GetMutagenSyncMounts()
-	failed := map[string]string{}
-	for _, mount := range mounts {
-		// Only the /opt/etc/app session made it - exactly the shape the
-		// report measured, where the source tree at /app stays unsynced.
-		if mount.ContainerPath != "/opt/etc/app" {
-			failed[mount.SessionName] = "endpoint not connected"
-		}
-	}
-
-	err := p.signalSyncReady(context.Background(), mounts, failed)
-	if err == nil {
-		t.Fatal("expected an error naming the unsynced mount")
-	}
-	if !strings.Contains(err.Error(), "/app") {
-		t.Errorf("error should name the unsynced mount path, got: %v", err)
-	}
-	if execTouchedReadyFlag(mock) {
-		t.Error("the sync-ready gate was opened even though a mount never synced")
-	}
-}
-
-func TestSignalSyncReady_OpensGateWhenEverythingSynced(t *testing.T) {
-	mock := runtime.NewMockRuntime()
-	p := newSyncTestProject(t, mock,
-		[]string{"src", "etc/app"},
-		[]string{"./etc/app:/opt/etc/app", "./src:/app"})
-
-	mounts := p.GetMutagenSyncMounts()
-
-	if err := p.signalSyncReady(context.Background(), mounts, map[string]string{}); err != nil {
-		t.Fatalf("signalSyncReady returned %v, want nil", err)
-	}
-	if !execTouchedReadyFlag(mock) {
-		t.Error("the sync-ready gate was never opened")
-	}
-}
-
-// execTouchedReadyFlag reports whether any recorded Exec call opened the gate.
-func execTouchedReadyFlag(mock *runtime.MockRuntime) bool {
-	for _, call := range mock.Calls {
-		if call.Method != "Exec" || len(call.Args) < 2 {
-			continue
-		}
-		cmd, ok := call.Args[1].([]string)
-		if !ok {
-			continue
-		}
-		if strings.Contains(strings.Join(cmd, " "), "touch "+syncReadyFlag) {
-			return true
-		}
-	}
-	return false
-}
-
-// TestSyncGateCommand_UsesAUserWritablePath is the non-root guard. The wrapper
-// runs as the image's default user, which on percona, postgres, node and
-// plenty of others cannot write to / - so a gate anchored there could neither
-// be raised by zdev nor cleared by the container, leaving those services
-// deadlocked or silently ungated. Measured: `touch /.zdev-sync-ready` as uid
-// 1001 is "Permission denied", /tmp is 1777 everywhere a shell exists.
-func TestSyncGateCommand_UsesAUserWritablePath(t *testing.T) {
-	if !strings.HasPrefix(syncReadyFlag, "/tmp/") {
-		t.Errorf("syncReadyFlag = %q, want a path writable by any container user", syncReadyFlag)
-	}
-	if !strings.HasPrefix(syncWaitingFlag, "/tmp/") {
-		t.Errorf("syncWaitingFlag = %q, want a path writable by any container user", syncWaitingFlag)
-	}
-
-	got := SyncGateCommand("npm run dev")
-	// The legacy marker is cleared too, so a root image behaves identically
-	// and no stale copy is left behind for entrypoints still watching it.
-	if !strings.Contains(got, legacySyncReadyFlag) {
-		t.Errorf("wrapper does not clear the legacy marker: %s", got)
-	}
-}
-
-// TestSignalSyncReady_TouchesBothMarkers pins the compatibility touch: the
-// pre-/tmp path is still raised, as root, because template entrypoints were
-// documented to wait on it themselves.
-func TestSignalSyncReady_TouchesBothMarkers(t *testing.T) {
-	mock := runtime.NewMockRuntime()
-	p := newSyncTestProject(t, mock, []string{"src"}, []string{"./src:/app"})
-
-	mounts := p.GetMutagenSyncMounts()
-
-	if err := p.signalSyncReady(context.Background(), mounts, map[string]string{}); err != nil {
-		t.Fatalf("signalSyncReady returned %v", err)
-	}
-
-	var touchedLegacyAsRoot bool
-	for _, call := range mock.Calls {
-		if call.Method != "Exec" || len(call.Args) < 4 {
-			continue
-		}
-		cmd, _ := call.Args[1].([]string)
-		opts, _ := call.Args[3].(runtime.ExecOptions)
-		if strings.Contains(strings.Join(cmd, " "), "touch "+legacySyncReadyFlag) && opts.User == "root" {
-			touchedLegacyAsRoot = true
-		}
-	}
-	if !touchedLegacyAsRoot {
-		t.Error("the legacy sync-ready marker was not raised as root")
-	}
-}
-
 // TestGetMutagenSyncMounts_NoSyncKeepsABindNative covers mutagen.no_sync: a
-// directory the container reads once during startup (initdb scripts, nginx
-// conf.d, certificates) cannot be a sync volume, because containers start
-// before the sync sessions are resumed and the directory would be empty at
-// exactly the moment it is read.
+// listed directory stays a plain bind of the host directory.
 func TestGetMutagenSyncMounts_NoSyncKeepsABindNative(t *testing.T) {
 	mock := runtime.NewMockRuntime()
 	p := newSyncTestProject(t, mock,
@@ -354,41 +208,6 @@ func TestGetMutagenSyncMounts_NoSyncKeepsABindNative(t *testing.T) {
 		}
 		if vol.Target == "/app" && !isSync {
 			t.Errorf("/app should still be synced, got source %q", vol.Source)
-		}
-	}
-}
-
-// TestAwaitSyncGate_SkipsContainersThisRunDidNotStart guards the no-op start
-// path: a wrapper that passed the gate in an earlier run deleted the waiting
-// flag for good, so polling for it burned the full timeout per service on
-// every `zdev start` / `zdev update` of an already-running project.
-func TestAwaitSyncGate_SkipsContainersThisRunDidNotStart(t *testing.T) {
-	ctx := context.Background()
-
-	for _, startedThisRun := range []bool{false, true} {
-		mock := runtime.NewMockRuntime()
-		p := newSyncTestProject(t, mock, []string{"src"}, []string{"./src:/app"})
-		container := p.ContainerName("app")
-		mock.ContainersRunning[container] = true
-		if startedThisRun {
-			if err := p.startContainer(ctx, container); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		p.awaitSyncGate(ctx, "app", container)
-
-		polled := false
-		for _, call := range mock.Calls {
-			if call.Method != "Exec" || len(call.Args) < 2 {
-				continue
-			}
-			if cmd, ok := call.Args[1].([]string); ok && strings.Contains(strings.Join(cmd, " "), syncWaitingFlag) {
-				polled = true
-			}
-		}
-		if polled != startedThisRun {
-			t.Errorf("startedThisRun=%v: polled for the waiting flag = %v, want %v", startedThisRun, polled, startedThisRun)
 		}
 	}
 }

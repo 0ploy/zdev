@@ -9,9 +9,8 @@ name: mutagen-multi
 # a shared volume name lets only one bind be backed by the volume while the
 # others quietly degrade to raw bind mounts of the host directory.
 #
-# The command depends on content from BOTH binds, so a container let through
-# the sync-ready gate before its mounts are filled exits instead of hanging
-# around looking healthy.
+# The command depends on content from BOTH binds, so a container started
+# before its mounts are filled exits instead of hanging around looking healthy.
 
 services:
   app:
