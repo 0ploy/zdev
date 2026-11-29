@@ -58,6 +58,7 @@ Every command and flag, one line each. `zdev <command> --help` has the long form
 | `--auto-setup` | `create` | Also run the project's `setup` command, if it has one |
 | `--branch <name>`, `--tag <name>` | `create` | Take the template from this branch or tag |
 | `-v`, `--volumes` | `down`, `remove` | Also delete the volumes (the databases) |
+| `--json` | `list` | Projects (name, path, status, last start, running agent sandboxes) and links as JSON |
 | `-f`, `--force` | `down`, `remove`, `rename`, `cleanup` | Don't ask |
 | `--purge-missing` | `cleanup` | Also remove projects whose directory is missing, with their volumes |
 
