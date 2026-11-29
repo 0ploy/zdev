@@ -4,6 +4,8 @@
 
 - **An agent session says when a token was rejected.** When a host answers 401 to a request that carried one of your credentials, the summary at the end of `zdev claude` and `zdev pi` names the credential and the host: the token has expired or was revoked, most likely. `zdev agent credentials test <name>` checks it.
 - **`gh` and `glab` in a sandbox no longer check for updates.** zdev pins both, so their update notices were noise the agent couldn't act on, and one more request per command.
+- **`zdev list --json`** prints every project with its path, status, last start and running agent sandboxes, plus the links, for scripts and tools. Fields will only ever be added, never renamed or removed.
+- **`zdev list` is much faster with many projects.** It asks Docker once for all containers instead of twice per service: a fraction of a second instead of several seconds for twenty projects.
 
 ## v0.15.0
 
