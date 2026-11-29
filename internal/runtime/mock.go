@@ -224,6 +224,7 @@ func (m *MockRuntime) ListContainers(_ context.Context, filter string) ([]string
 	}
 
 	labelKey, labelValue := "", ""
+	runningOnly := filter == "status=running"
 	if strings.HasPrefix(filter, "label=") {
 		labelFilter := strings.TrimPrefix(filter, "label=")
 		labelKey, labelValue, _ = strings.Cut(labelFilter, "=")
@@ -234,7 +235,7 @@ func (m *MockRuntime) ListContainers(_ context.Context, filter string) ([]string
 
 	var names []string
 	for name, exists := range m.ContainersExist {
-		if !exists {
+		if !exists || (runningOnly && !m.ContainersRunning[name]) {
 			continue
 		}
 		if labelKey != "" {

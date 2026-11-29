@@ -14,6 +14,7 @@ import (
 
 	"github.com/0ploy/zdev/internal/agent"
 	"github.com/0ploy/zdev/internal/project"
+	"github.com/0ploy/zdev/internal/runtime"
 	"github.com/0ploy/zdev/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -52,7 +53,8 @@ func runListImpl(ctx context.Context) error {
 		// One docker call for every project's sandboxes. A failure leaves
 		// them out, like an unknown status, instead of failing the list.
 		boxes, _ := agent.Sandboxes(ctx, agent.NewDocker(), "")
-		status := func(name, path string) string { return getProjectStatus(ctx, name, path) }
+		states := loadContainerStates(ctx, runtime.NewDockerCLI())
+		status := func(_, path string) string { return getProjectStatus(path, states) }
 		return printListJSON(os.Stdout, buildListJSON(projects, links, boxes, status))
 	}
 
@@ -68,12 +70,13 @@ func runListImpl(ctx context.Context) error {
 	}
 	sort.Strings(names)
 
+	states := loadContainerStates(ctx, runtime.NewDockerCLI())
 	fmt.Printf("%-20s %-12s %s\n", "NAME", "STATUS", "PATH")
 	fmt.Printf("%-20s %-12s %s\n", "----", "------", "----")
 
 	for _, name := range names {
 		entry := projects[name]
-		status := getProjectStatus(ctx, name, entry.Path)
+		status := getProjectStatus(entry.Path, states)
 		fmt.Printf("%-20s %-12s %s\n", name, status, entry.Path)
 	}
 
@@ -117,7 +120,8 @@ type listJSONProject struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	// Status is what the table shows: running (at least one service runs),
-	// stopped, not created, or not found (no loadable config at Path).
+	// stopped, not created, not found (no loadable config at Path), or
+	// unknown (the containers could not be listed).
 	Status string `json:"status"`
 	// LastStarted is the last `zdev start` (RFC 3339), absent if unknown.
 	LastStarted *time.Time        `json:"last_started,omitempty"`
@@ -180,52 +184,53 @@ func printListJSON(w io.Writer, out listJSONOutput) error {
 	return enc.Encode(out)
 }
 
-// getProjectStatus checks if any containers for the project are running
-func getProjectStatus(ctx context.Context, name, path string) string {
-	// Try to load project from its path
+// containerStates is which zdev containers exist and which run, from two
+// listings for all projects at once: asking per service took two docker
+// calls each, seconds for a machine with many projects.
+type containerStates struct {
+	exists, running map[string]bool
+	err             error
+}
+
+func loadContainerStates(ctx context.Context, rt runtime.Runtime) containerStates {
+	all, err := rt.ListContainers(ctx, "label=zdev.project")
+	if err != nil {
+		return containerStates{err: err}
+	}
+	running, err := rt.ListContainers(ctx, "status=running")
+	if err != nil {
+		return containerStates{err: err}
+	}
+	st := containerStates{exists: map[string]bool{}, running: map[string]bool{}}
+	for _, n := range all {
+		st.exists[n] = true
+	}
+	for _, n := range running {
+		st.running[n] = true
+	}
+	return st
+}
+
+// getProjectStatus reports the project at path: running if any of its
+// services runs, stopped if one exists, not created if none does, not found
+// without a loadable config, unknown if the containers could not be listed.
+func getProjectStatus(path string, st containerStates) string {
 	proj, err := project.LoadFromDir(path)
 	if err != nil {
 		return "not found"
 	}
-
-	// Check if any service is running
-	hasRunning := false
-	hasStopped := false
-	hasCreated := false
-
-	for serviceName := range proj.Config.Services {
-		containerName := proj.ContainerName(serviceName)
-
-		exists, err := proj.Runtime.ContainerExists(ctx, containerName)
-		if err != nil {
-			continue
-		}
-
-		if !exists {
-			continue
-		}
-
-		hasCreated = true
-
-		running, err := proj.Runtime.IsContainerRunning(ctx, containerName)
-		if err != nil {
-			continue
-		}
-
-		if running {
-			hasRunning = true
-		} else {
-			hasStopped = true
-		}
+	if st.err != nil {
+		return "unknown"
 	}
-
-	if hasRunning {
-		return "running"
+	created := false
+	for service := range proj.Config.Services {
+		name := proj.ContainerName(service)
+		if st.running[name] {
+			return "running"
+		}
+		created = created || st.exists[name]
 	}
-	if hasStopped {
-		return "stopped"
-	}
-	if hasCreated {
+	if created {
 		return "stopped"
 	}
 	return "not created"
