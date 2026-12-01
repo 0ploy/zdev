@@ -1,3 +1,11 @@
+## v0.16.0
+
+### Features
+
+- **`zdev publish` puts your project on 0ploy.** The first run turns `.zdev/config.yaml` into a 0ploy stack file (`0ploy.stack.yaml`, yours to edit and commit) and publishes it; later runs publish what the file says, `--regenerate` writes it again. A project with a single service built from its root goes out as an app (`0ploy publish`), everything else as a stack (`0ploy stack publish`). Services that mount your source are built from it, development settings and local addresses stay behind, and 1Password references become values 0ploy asks for. See [docs/publish.md](docs/publish.md).
+- **`zdev 0ploy` runs the 0ploy CLI** in the project folder with every argument passed on, for `login`, `env`, `logs` and the rest. zdev uses the `0ploy` on your PATH when it is 0.8.0 or newer and otherwise downloads its pinned version once; both share one login.
+- **Agent sandboxes have `0ploy`.** A session publishes only with a 0ploy token you granted it (`zdev agent credentials add 0ploy ... --grant`); the token stays on your machine like every other credential.
+
 ## v0.15.1
 
 ### Features
