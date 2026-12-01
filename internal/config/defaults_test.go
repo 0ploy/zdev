@@ -21,7 +21,7 @@ var renovatePin = regexp.MustCompile(`// renovate: datasource=docker\n\s*(\w+Ima
 
 // renovateToolPin: a "renovate:" comment with datasource, depName and
 // extractVersion directly above `X = ToolRelease{Name: "x", Version: "v",`.
-var renovateToolPin = regexp.MustCompile(`// renovate: datasource=(github-releases|gitlab-releases) depName=\S+ extractVersion=\S+\n\s*(\w+) = ToolRelease\{Name: "[^"]+", Version: "([^"]+)",`)
+var renovateToolPin = regexp.MustCompile(`// renovate: datasource=(github-releases|gitlab-releases|custom\.zeroploy-cli) depName=\S+ extractVersion=\S+\n\s*(\w+) = ToolRelease\{Name: "[^"]+", Version: "([^"]+)",`)
 
 // renovateVersionPin: a "renovate:" comment with datasource and depName
 // directly above `X = "version"`.
@@ -77,7 +77,7 @@ func TestToolsPinned(t *testing.T) {
 	}
 	plainVersion := regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
 	for name, r := range map[string]ToolRelease{
-		"Mkcert": Mkcert, "Just": Just, "Mutagen": Mutagen, "Jq": Jq, "Gh": Gh, "Glab": Glab, "Fd": Fd, "Rg": Rg, "Bun": Bun,
+		"Mkcert": Mkcert, "Just": Just, "Mutagen": Mutagen, "Jq": Jq, "Gh": Gh, "Glab": Glab, "Fd": Fd, "Rg": Rg, "Bun": Bun, "ZeroPloy": ZeroPloy,
 	} {
 		if v, ok := pinned[name]; !ok || v != r.Version {
 			t.Errorf("%s: no \"// renovate: datasource=... depName=... extractVersion=...\" line directly above `%s = ToolRelease{Name: %q, Version: %q,`", name, name, r.Name, r.Version)

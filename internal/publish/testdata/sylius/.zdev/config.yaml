@@ -1,0 +1,64 @@
+version: 1
+name: ${PROJECTDIR}
+domain: ${PROJECTNAME}.${ZDEV_DOMAIN}
+
+info: |
+  ## ${PROJECTNAME}
+
+  Sylius e-commerce application.
+
+  `zdev create` scaffolds the project; `zdev start` installs deps, initializes
+  the database, builds assets, and runs it (first boot takes several minutes).
+
+  Default admin login:
+    Email:    sylius@example.com
+    Password: sylius
+
+variables:
+  DB_PASSWORD: sylius
+  DB_NAME: sylius
+  PORT: 80
+
+shared:
+  router: true
+  mail: true
+  db: true
+
+services:
+  app:
+    # scalecommerce PHP 8.4 + zpinit (supervise mode). On boot zpinit runs
+    # .zdev/zpinit/entrypoint.d/ (composer install, guarded DB install, guarded
+    # asset build) then supervises the dev server. Project is scaffolded once at
+    # `zdev create` time by .zdev/scaffold.sh. See .zdev/Dockerfile.
+    dockerfile: .zdev/Dockerfile
+    working_dir: /app
+    volumes:
+      - ${PROJECTPATH}:/app
+    environment:
+      APP_ENV: dev
+      APP_SECRET: ${PROJECTNAME}-dev-secret-change-me
+      DATABASE_URL: "mysql://root:${DB_PASSWORD}@db:3306/${DB_NAME}?serverVersion=8.0&charset=utf8mb4"
+      MAILER_DSN: "smtp://mail:1025"
+      COMPOSER_ALLOW_SUPERUSER: "1"
+      SYMFONY_TRUSTED_PROXIES: "private_ranges"
+    routing:
+      port: ${PORT}
+
+  db:
+    image: mysql:8.0
+    volumes:
+      - db_data:/var/lib/mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+
+mutagen:
+  ignore:
+    - vendor
+    - node_modules
+    - .zdev
+    - var
+    - public/media
+    - public/bundles
+    - public/assets
+    - public/build

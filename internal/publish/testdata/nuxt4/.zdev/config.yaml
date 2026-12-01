@@ -1,0 +1,43 @@
+version: 1
+name: ${PROJECTDIR}
+domain: ${PROJECTNAME}.${ZDEV_DOMAIN}
+
+info: |
+  ## ${PROJECTNAME}
+
+  Nuxt 4 application.
+
+  `zdev start` installs deps and runs it.
+
+  Manage Nuxt modules with `zdev module add|remove|search` (e.g. `zdev module add @nuxt/image`).
+
+shared:
+  router: true
+
+services:
+  app:
+    # Node 24 + zpinit as PID 1 (mode 2). On boot zpinit runs
+    # .zdev/zpinit/entrypoint.d/ (pnpm install) then exec's the CMD (pnpm dev).
+    # The project itself is scaffolded once at `zdev create` time by
+    # .zdev/scaffold.sh — no gate, no marker. See .zdev/Dockerfile.
+    dockerfile: .zdev/Dockerfile
+    working_dir: /app
+    volumes:
+      - ${PROJECTPATH}:/app
+    environment:
+      NODE_ENV: development
+      # COREPACK_ENABLE_DOWNLOAD_PROMPT is baked into the image (.zdev/Dockerfile)
+      # so it also covers the create-time scaffold container, which gets no env
+      # from here.
+      HOST: "0.0.0.0"
+      PORT: "3000"
+    routing:
+      port: 3000
+
+mutagen:
+  ignore:
+    - node_modules
+    - .pnpm-store
+    - .nuxt
+    - .output
+    - .zdev

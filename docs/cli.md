@@ -105,6 +105,37 @@ More in [Linking](linking.md).
 
 More in [File sync](file-sync.md).
 
+## Publishing to 0ploy
+
+| Command | What it does |
+|---|---|
+| `zdev publish` | Publish the project to 0ploy: an app with `0ploy publish`, anything else as a stack with `0ploy stack publish` (the first run writes `0ploy.stack.yaml` from `.zdev/config.yaml`) |
+| `zdev 0ploy [args]` | Run the 0ploy CLI in the project with these arguments, unchanged (`zdev 0ploy login`, `zdev 0ploy logs -f`) |
+
+| Flag | On | Meaning |
+|---|---|---|
+| `-m`, `--message <text>` | `publish` | Shown on the deployment |
+| `--name <name>` | `publish` | The preview's name (app), or the stack's name on its first publish |
+| `--no-wait` | `publish` | Return once the build is queued |
+| `--json` | `publish` | Machine-readable output from 0ploy |
+| `-q`, `--quiet` | `publish` | Print only the result: the URL |
+| `-y`, `--yes` | `publish` | Answer every 0ploy prompt with yes or its default |
+| `--org <id>` | `publish` | The 0ploy organization (id or slug) |
+| `--debug` | `publish` | Print every 0ploy API request |
+| `--no-color` | `publish` | No colors |
+| `--prod` | `publish` (app) | Publish to production instead of a preview |
+| `--git` | `publish` (app) | Build the pushed HEAD commit instead of uploading the folder |
+| `--upload` | `publish` (app) | Upload the folder even when it is a clean, pushed checkout |
+| `--no-logs` | `publish` (app) | Don't print the build log |
+| `-f`, `--force` | `publish` (app) | Publish again even when nothing changed |
+| `--timeout <d>` | `publish` (app) | Give up waiting after this long (default 20m) |
+| `--prebuilt` | `publish` (app) | Publish the image made by `zdev 0ploy build` |
+| `--set <svc>__<NAME>=<value>` | `publish` (stack) | A value the stack file asks for (repeatable) |
+| `--remove <service>` | `publish` (stack) | Confirm that a service left out of the file is deleted with its disks (repeatable) |
+| `--regenerate` | `publish` | Write `0ploy.stack.yaml` again from `.zdev/config.yaml`, overwriting edits |
+
+More in [Publishing to 0ploy](publish.md).
+
 ## Coding agents
 
 | Command | What it does |

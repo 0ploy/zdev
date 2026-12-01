@@ -24,7 +24,7 @@ import (
 func inSandbox() bool { return os.Getenv("ZDEV_SANDBOX") != "" }
 
 // sandboxLocal are the commands that run in the sandbox itself.
-var sandboxLocal = map[string]bool{"sandbox": true, "run": true, "version": true, "help": true, "--help": true, "-h": true, "completion": true}
+var sandboxLocal = map[string]bool{"sandbox": true, "run": true, "publish": true, "0ploy": true, "version": true, "help": true, "--help": true, "-h": true, "completion": true}
 
 func sandboxExecute() error {
 	if len(os.Args) < 2 || sandboxLocal[os.Args[1]] {

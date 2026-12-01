@@ -11,6 +11,13 @@
     "labels": ["dependencies", "security"]
   },
   "postUpdateOptions": ["gomodTidy"],
+  "customDatasources": {
+    "zeroploy-cli": {
+      "description": "The 0ploy CLI (ZeroPloy in defaults.go): its releases are not on GitHub, the latest one's SHA256SUMS names it in every line (`<sha>  0ploy_v<version>_<os>_<arch>.tar.gz`); extractVersion in the defaults.go marker takes the version out",
+      "defaultRegistryUrlTemplate": "https://app.zeroploy.eu/cli/download/latest/SHA256SUMS",
+      "format": "plain"
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -50,6 +57,11 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "The 0ploy CLI is our own and its datasource has no release dates, which minimumReleaseAge would wait for forever",
+      "matchDatasources": ["custom.zeroploy-cli"],
+      "minimumReleaseAge": null
+    },
     {
       "description": "Go itself: the go directive (not bumped by default) and the dev image, in one PR",
       "matchManagers": ["gomod"],

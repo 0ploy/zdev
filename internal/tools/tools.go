@@ -90,7 +90,12 @@ func (m *Manager) EnsureTool(ctx context.Context, tool ToolInfo) (string, error)
 	if path, found := FindInPath(tool.BinaryName); found {
 		return path, nil
 	}
+	return m.EnsureManaged(ctx, tool)
+}
 
+// EnsureManaged is EnsureTool without the PATH lookup: zdev's own copy of
+// the pinned release, downloaded or replaced when missing or outdated.
+func (m *Manager) EnsureManaged(ctx context.Context, tool ToolInfo) (string, error) {
 	// Check if we already have it in our bin directory, from the pinned release
 	toolPath := m.GetToolPath(tool)
 	installed := m.ToolExists(tool)

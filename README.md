@@ -82,7 +82,7 @@ Every project runs in its own isolated Docker network and gets its own HTTPS sub
 
 ## Documentation
 
-[Installation](docs/installation.md) · [Getting started](docs/getting-started.md) · [Agents](docs/agents.md) · [CLI reference](docs/cli.md) · [Configuration](docs/configuration.md) · [Examples](docs/examples.md) · [Project commands](docs/project-commands.md) · [Templates](docs/templates.md) · [Stack notes](docs/stack-notes.md) · [Shared services](docs/shared-services.md) · [HTTPS and DNS](docs/https-and-dns.md) · [Routing](docs/routing.md) · [File sync](docs/file-sync.md) · [Secrets](docs/secrets.md) · [Linking](docs/linking.md) · [Troubleshooting](docs/troubleshooting.md)
+[Installation](docs/installation.md) · [Getting started](docs/getting-started.md) · [Agents](docs/agents.md) · [CLI reference](docs/cli.md) · [Configuration](docs/configuration.md) · [Examples](docs/examples.md) · [Project commands](docs/project-commands.md) · [Templates](docs/templates.md) · [Stack notes](docs/stack-notes.md) · [Shared services](docs/shared-services.md) · [HTTPS and DNS](docs/https-and-dns.md) · [Routing](docs/routing.md) · [File sync](docs/file-sync.md) · [Secrets](docs/secrets.md) · [Linking](docs/linking.md) · [Publishing to 0ploy](docs/publish.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ---
 

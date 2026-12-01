@@ -180,10 +180,24 @@ var (
 			"linux/arm64": "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84",
 		}}
 
+	// ZeroPloy is the 0ploy CLI behind `zdev publish` and `zdev 0ploy`, also
+	// in every agent sandbox. Its releases are listed in each release's
+	// SHA256SUMS, which the custom datasource in renovate.json reads.
+	// renovate: datasource=custom.zeroploy-cli depName=0ploy extractVersion=^\S+\s+0ploy_v(?<version>\d+\.\d+\.\d+)_
+	ZeroPloy = ToolRelease{Name: "0ploy", Version: "0.8.0",
+		URL:         "https://app.zeroploy.eu/cli/download/v{version}/0ploy_v{version}_{os}_{arch}.tar.gz",
+		ArchivePath: "./0ploy",
+		SHA256: map[string]string{
+			"darwin/amd64": "7e8fa7192957ad403e7a7d8b6df388735c2c9d09f06fb8021c8d64ce328b9c14",
+			"darwin/arm64": "20e43050245f28202960ae43c702dad8f2296844e8723570355f3abf420d515c",
+			"linux/amd64":  "f2f38c219ebd1bc7404fbc6bc3f7dd0896cf095ee0d5ae8719cd32385310e08a",
+			"linux/arm64":  "825c2841e78070f0fb669652417d2edf61522d1d0e6a4c540611d067060caa60",
+		}}
+
 	// SandboxTools are added to every agent sandbox, in this order.
-	SandboxTools = []ToolRelease{Jq, Gh, Glab, Fd, Rg}
+	SandboxTools = []ToolRelease{Jq, Gh, Glab, Fd, Rg, ZeroPloy}
 
 	// ToolReleases are all of the above: scripts/pinsums refreshes their
 	// checksums after Renovate bumped a version.
-	ToolReleases = []ToolRelease{Mkcert, Just, Mutagen, Jq, Gh, Glab, Fd, Rg, Bun}
+	ToolReleases = []ToolRelease{Mkcert, Just, Mutagen, Jq, Gh, Glab, Fd, Rg, Bun, ZeroPloy}
 )

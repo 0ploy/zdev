@@ -1,0 +1,83 @@
+version: 1
+name: ${PROJECTDIR}
+domain: ${PROJECTNAME}.${ZDEV_DOMAIN}
+
+info: |
+  ## ${PROJECTNAME}
+
+  Shopware 6 e-commerce application.
+
+  `zdev create` scaffolds the project; `zdev start` installs deps, initializes
+  the database, generates demo data, builds assets, and runs it (first boot
+  takes several minutes).
+
+  Default admin login:
+    Username: admin
+    Password: shopware
+
+  Custom commands:
+    zdev build           Full asset rebuild (admin + storefront + theme)
+    zdev cache-clear     Clear the Shopware/Symfony cache
+    zdev refresh-index   Refresh DAL indexes
+    zdev console <cmd>   Run any bin/console command
+    zdev shopware-cli    Run shopware-cli inside the container
+    zdev worker          Inspect queue + worker (stats/drain/logs/failed/retry/restart)
+
+variables:
+  DB_PASSWORD: shopware
+  DB_NAME: shopware
+  PORT: 80
+
+shared:
+  router: true
+  mail: true
+  db: true
+
+services:
+  app:
+    # scalecommerce PHP 8.4 + zpinit (supervise mode). On boot zpinit runs
+    # .zdev/zpinit/entrypoint.d/ (composer install, guarded DB install + demodata,
+    # guarded asset build) then supervises TWO services: the dev server
+    # (services/10_app.toml) and the Messenger worker (services/20_worker.toml,
+    # replacing the old background `while true` loop). The project is scaffolded
+    # once at `zdev create` time by .zdev/scaffold.sh. See .zdev/Dockerfile.
+    dockerfile: .zdev/Dockerfile
+    working_dir: /app
+    volumes:
+      - ${PROJECTPATH}:/app
+    environment:
+      APP_ENV: dev
+      APP_DEBUG: "1"
+      APP_SECRET: ${PROJECTNAME}-dev-secret-change-me-in-production-please
+      APP_URL: "https://${PROJECTNAME}.${ZDEV_DOMAIN}"
+      DATABASE_URL: "mysql://root:${DB_PASSWORD}@db:3306/${DB_NAME}"
+      MAILER_DSN: "smtp://mail:1025"
+      COMPOSER_ALLOW_SUPERUSER: "1"
+      SYMFONY_TRUSTED_PROXIES: "private_ranges"
+      SHOPWARE_ES_ENABLED: "0"
+      SHOPWARE_ES_INDEXING_ENABLED: "0"
+      SHOPWARE_HTTP_CACHE_ENABLED: "0"
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+    routing:
+      port: ${PORT}
+
+  db:
+    image: mariadb:11.4
+    volumes:
+      - db_data:/var/lib/mysql
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD}
+      MARIADB_DATABASE: ${DB_NAME}
+
+mutagen:
+  ignore:
+    - vendor
+    - node_modules
+    - .zdev
+    - var
+    - public/bundles
+    - public/theme
+    - public/media
+    - public/thumbnail
+    - public/sitemap
+    - files
