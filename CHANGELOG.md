@@ -1,3 +1,9 @@
+## v0.16.1
+
+### Bug fixes
+
+- **The first `zdev publish` of a new app goes to production.** It went out as a preview, which 0ploy refuses until an app has been in production ("Deploy the app to production once before it can get previews"). zdev now uses 0ploy 0.8.1, which publishes an app's first version to production; a `0ploy` on your PATH is used from 0.8.1 on, otherwise zdev updates its own copy.
+
 ## v0.16.0
 
 ### Features
