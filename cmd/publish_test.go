@@ -17,7 +17,7 @@ func fakeZeroPloy(t *testing.T) (logFile string) {
 	bin := t.TempDir()
 	logFile = filepath.Join(t.TempDir(), "calls")
 	script := `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "0ploy v0.8.0"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "0ploy v0.8.1"; exit 0; fi
 echo "$PWD|$*" >> "` + logFile + `"
 if [ "$1 $2" = "stack init" ]; then
   cp "$4" "$PWD/compose-seen.yaml"

@@ -12,7 +12,7 @@ import (
 
 // ZeroPloyMinVersion is the oldest 0ploy on PATH that `zdev publish` and
 // `zdev 0ploy` use; an older one is passed over for zdev's pinned copy.
-const ZeroPloyMinVersion = "0.8.0"
+const ZeroPloyMinVersion = "0.8.1"
 
 // ZeroPloyTool returns the ToolInfo for the 0ploy CLI.
 func ZeroPloyTool() ToolInfo {

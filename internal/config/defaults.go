@@ -184,14 +184,14 @@ var (
 	// in every agent sandbox. Its releases are listed in each release's
 	// SHA256SUMS, which the custom datasource in renovate.json reads.
 	// renovate: datasource=custom.zeroploy-cli depName=0ploy extractVersion=^\S+\s+0ploy_v(?<version>\d+\.\d+\.\d+)_
-	ZeroPloy = ToolRelease{Name: "0ploy", Version: "0.8.0",
+	ZeroPloy = ToolRelease{Name: "0ploy", Version: "0.8.1",
 		URL:         "https://app.zeroploy.eu/cli/download/v{version}/0ploy_v{version}_{os}_{arch}.tar.gz",
 		ArchivePath: "./0ploy",
 		SHA256: map[string]string{
-			"darwin/amd64": "7e8fa7192957ad403e7a7d8b6df388735c2c9d09f06fb8021c8d64ce328b9c14",
-			"darwin/arm64": "20e43050245f28202960ae43c702dad8f2296844e8723570355f3abf420d515c",
-			"linux/amd64":  "f2f38c219ebd1bc7404fbc6bc3f7dd0896cf095ee0d5ae8719cd32385310e08a",
-			"linux/arm64":  "825c2841e78070f0fb669652417d2edf61522d1d0e6a4c540611d067060caa60",
+			"darwin/amd64": "58c9edf1060eadf2bea074486b557ba8bb3a61d9e26482e9402e78b60eb14e57",
+			"darwin/arm64": "674d495a8fc085846eaac2f3952a4e060f2fd31d98896fd0522012f00171a57d",
+			"linux/amd64":  "15802fbb568cca1fc842ff184b1ccebdd7bf7683178f8ca467407f034233d7a9",
+			"linux/arm64":  "82ca8d109a6a8760d22d8909b89642b00f800e60ec6b98185e09b39848a71c62",
 		}}
 
 	// SandboxTools are added to every agent sandbox, in this order.

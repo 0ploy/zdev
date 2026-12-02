@@ -12,7 +12,7 @@ zdev publish --prod   # an app straight to production
 
 ## The 0ploy CLI
 
-zdev uses the `0ploy` on your PATH when it is version 0.8.0 or newer. Otherwise it downloads its own copy into `~/.zdev/bin` on first use (one line on stderr, checked against a SHA-256 pinned in zdev) and keeps it at the version that zdev release pins. The login is shared: signing in with `zdev 0ploy login` or with a standalone `0ploy login` is the same thing.
+zdev uses the `0ploy` on your PATH when it is version 0.8.1 or newer. Otherwise it downloads its own copy into `~/.zdev/bin` on first use (one line on stderr, checked against a SHA-256 pinned in zdev) and keeps it at the version that zdev release pins. The login is shared: signing in with `zdev 0ploy login` or with a standalone `0ploy login` is the same thing.
 
 ## App or stack
 
